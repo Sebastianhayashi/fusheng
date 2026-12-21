@@ -80,14 +80,30 @@ public class SmokeTest {
         PlayerService svc = Robolectric.buildService(PlayerService.class).create().get();
         List<Song> songs = new ArrayList<Song>();
         String[][] data = {
-                {"FAKEit", "SawanoHiroyuki[nZk]", "FAKEit.flac"}, {"No Man's Dawn", "前島麻由", "a.flac"},
-                {"The Story of Us", "milet", "b.flac"}, {"Inside Joke", "ZUTOMAYO", "c.flac"},
-                {"さよなら、素晴らしき世界よ", "前島麻由/Mayu Maeshima", "d.flac"}, {"IGNITE", "Eir Aoi", "e.mp3"},
-                {"", "", "02 New Generation.flac"}, {"Unicorn", "Sawano Hiroyuki", "f.m4a"},
+                {"FAKEit", "SawanoHiroyuki[nZk]", "FAKEit.flac", "FAKEit", "Anime", "1"},
+                {"Unicorn", "Sawano Hiroyuki", "f.m4a", "FAKEit", "Anime", "2"},
+                {"KILLA", "YOASOBI", "KILLA.flac", "KILLA", "YOASOBI", "1"},
+                {"unravel", "millsage", "unravel.mp3", "", "Download", "0"},
+                {"spiral", "LONGMAN", "spiral.flac", "spiral", "LONGMAN", "1"},
+                {"Don't kill my vibe", "LONGMAN", "dkmv.flac", "spiral", "LONGMAN", "2"},
+                {"spiral (TV size)", "LONGMAN", "spiral tv.flac", "spiral", "LONGMAN", "3"},
+                {"ETA", "Kenshi Yonezu", "eta.flac", "LOST CORNER", "米津玄師", "5"},
+                {"愛にできることはまだあるかい", "RADWIMPS", "ai.flac", "天気の子", "RADWIMPS", "1"},
+                {"", "", "02 New Generation.flac", "", "Download", "0"},
         };
-        for (int i = 0; i < data.length; i++)
-            songs.add(new Song(i + 1, Uri.parse("content://media/external/audio/media/" + (i + 1)), data[i][0], data[i][1],
-                    "Album", "/sdcard/Music/" + data[i][2], "audio/flac", data[i][2], "Music", 174000, i, 1000));
+        java.util.Map<String, Long> albumIds = new java.util.HashMap<String, Long>();
+        for (int i = 0; i < data.length; i++) {
+            Song so = new Song(i + 1, Uri.parse("content://media/external/audio/media/" + (i + 1)), data[i][0], data[i][1],
+                    data[i][3], "/storage/emulated/0/Music/" + data[i][4] + "/" + data[i][2], "audio/flac", data[i][2],
+                    data[i][4], 174000, i, 1000);
+            if (!data[i][3].isEmpty()) {
+                if (!albumIds.containsKey(data[i][3])) albumIds.put(data[i][3], (long) albumIds.size() + 100);
+                so.albumId = albumIds.get(data[i][3]);
+            }
+            so.track = Integer.parseInt(data[i][5]);
+            so.folderPath = "/storage/emulated/0/Music/" + data[i][4];
+            songs.add(so);
+        }
         set(svc, "library", songs);
         set(svc, "libraryLoaded", true);
         shadowOf(app).grantPermissions("android.permission.READ_MEDIA_AUDIO", "android.permission.POST_NOTIFICATIONS");
@@ -141,7 +157,30 @@ public class SmokeTest {
 
         pager.setPage(0, false);
         idle();
-        shot(root, "page0_library");
+        a.onLibraryChanged();
+        idle();
+        shot(root, "page0_albums");
+        android.widget.ListView lv = (android.widget.ListView) get(a, "list");
+        lv.performItemClick(null, 2, 2);          // third album: spiral
+        idle();
+        shot(root, "page0_album_open");
+        java.lang.reflect.Method cg = MainActivity.class.getDeclaredMethod("closeGroup");
+        cg.setAccessible(true);
+        cg.invoke(a);
+        tw.colin.shengjing.ui.Segmented lm = (tw.colin.shengjing.ui.Segmented) get(a, "libModes");
+        lm.select(1, true);
+        idle();
+        shot(root, "page0_folders");
+        lm.select(2, true);
+        idle();
+        shot(root, "page0_all");
+        android.widget.EditText se = (android.widget.EditText) get(a, "search");
+        lm.select(0, true);
+        se.setText("spiral");
+        idle();
+        shot(root, "page0_search");
+        se.setText("");
+        idle();
 
         // analysis data
         LiveAnalyzer an = svc.analyzer();

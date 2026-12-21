@@ -17,6 +17,7 @@ public final class Settings {
     public static final String SHOW_ROMA = "show_roma";
     public static final String LOCAL_FIRST = "local_first";     // use embedded / .lrc lyrics first
     public static final String SORT = "sort";
+    public static final String LIB_MODE = "lib_mode";            // 0 album, 1 folder, 2 all songs
     public static final String LOOP = "loop";                   // 0 off, 1 all, 2 one
     public static final String SHUFFLE = "shuffle";
     public static final String VOLUME = "volume";

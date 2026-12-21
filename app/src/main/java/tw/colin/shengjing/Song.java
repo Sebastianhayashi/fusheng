@@ -8,6 +8,10 @@ public final class Song {
     public final Uri uri;
     public final String title, artist, album, path, mime, fileName, folder;
     public final long durationMs, dateAdded, size;
+    /** MediaStore album id (-1 unknown), track number (disc × 1000 + track), and the full folder path. */
+    public long albumId = -1;
+    public int track;
+    public String folderPath = "";
 
     public Song(long id, Uri uri, String title, String artist, String album, String path, String mime,
                 String fileName, String folder, long durationMs, long dateAdded, long size) {

@@ -30,6 +30,8 @@ public final class Library {
                 MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.MIME_TYPE,
                 MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.TRACK,
+                Build.VERSION.SDK_INT >= 29 ? MediaStore.Audio.Media.RELATIVE_PATH : MediaStore.Audio.Media.DATA,
         };
         // Music, plus untagged long audio that isn't a ringtone / alarm / notification sound
         String sel = MediaStore.Audio.Media.IS_MUSIC + " != 0 OR (" + MediaStore.Audio.Media.DURATION + " >= 30000 AND "
@@ -42,14 +44,27 @@ public final class Library {
             while (c.moveToNext()) {
                 long id = c.getLong(0);
                 String path = c.getString(4);
-                String folder = "";
+                String folder = "", folderPath = "";
                 if (path != null) {
                     File parent = new File(path).getParentFile();
-                    if (parent != null) folder = parent.getName();
+                    if (parent != null) {
+                        folder = parent.getName();
+                        folderPath = parent.getPath();
+                    }
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    String rel = c.getString(12);                 // e.g. "Music/Anime/"
+                    if (rel != null) {
+                        folderPath = rel.endsWith("/") ? rel.substring(0, rel.length() - 1) : rel;
+                        folder = new File(folderPath).getName();
+                    }
                 }
-                out.add(new Song(id, ContentUris.withAppendedId(base, id), c.getString(1), c.getString(2),
+                Song s = new Song(id, ContentUris.withAppendedId(base, id), c.getString(1), c.getString(2),
                         c.getString(3), path, c.getString(5), c.getString(6), folder, c.getLong(7),
-                        c.getLong(8), c.getLong(9)));
+                        c.getLong(8), c.getLong(9));
+                s.albumId = c.isNull(10) ? -1 : c.getLong(10);
+                s.track = c.isNull(11) ? 0 : c.getInt(11);
+                s.folderPath = folderPath;
+                out.add(s);
             }
         } catch (RuntimeException ignored) {
         } finally {
@@ -84,6 +99,118 @@ public final class Library {
                 return r;
             }
         });
+    }
+
+    /** A set of songs shown as one row: an album or a folder. */
+    public static final class Group {
+        public final String key;
+        public String title = "", subtitle = "";
+        public final List<Song> songs = new ArrayList<Song>();
+
+        Group(String key) {
+            this.key = key;
+        }
+
+        public boolean contains(Song s) {
+            if (s == null) return false;
+            for (Song x : songs) if (x.id == s.id) return true;
+            return false;
+        }
+    }
+
+    private static Collator collator() {
+        Collator col = Collator.getInstance(Locale.TRADITIONAL_CHINESE);
+        col.setStrength(Collator.PRIMARY);
+        return col;
+    }
+
+    /** Albums, by name; songs in track order. Songs without an album tag are gathered at the end. */
+    public static List<Group> byAlbum(List<Song> all) {
+        java.util.LinkedHashMap<String, Group> map = new java.util.LinkedHashMap<String, Group>();
+        for (Song s : all) {
+            String key = s.album.isEmpty() ? "none:" : (s.albumId >= 0 ? "id:" + s.albumId : "name:" + s.album);
+            Group g = map.get(key);
+            if (g == null) {
+                g = new Group(key);
+                g.title = s.album.isEmpty() ? "（沒有專輯資訊）" : s.album;
+                map.put(key, g);
+            }
+            g.songs.add(s);
+        }
+        final Collator col = collator();
+        List<Group> out = new ArrayList<Group>(map.values());
+        for (Group g : out) {
+            Collections.sort(g.songs, new Comparator<Song>() {
+                @Override
+                public int compare(Song a, Song b) {
+                    int ta = a.track > 0 ? a.track : Integer.MAX_VALUE, tb = b.track > 0 ? b.track : Integer.MAX_VALUE;
+                    if (ta != tb) return ta < tb ? -1 : 1;
+                    return col.compare(a.title, b.title);
+                }
+            });
+            g.subtitle = albumArtist(g.songs) + " · " + g.songs.size() + " 首";
+        }
+        Collections.sort(out, new Comparator<Group>() {
+            @Override
+            public int compare(Group a, Group b) {
+                boolean na = a.key.equals("none:"), nb = b.key.equals("none:");
+                if (na != nb) return na ? 1 : -1;
+                return col.compare(a.title, b.title);
+            }
+        });
+        return out;
+    }
+
+    private static String albumArtist(List<Song> songs) {
+        java.util.HashMap<String, Integer> n = new java.util.HashMap<String, Integer>();
+        String best = "";
+        int bestN = 0;
+        for (Song s : songs) {
+            if (s.artist.isEmpty()) continue;
+            int c = n.containsKey(s.artist) ? n.get(s.artist) + 1 : 1;
+            n.put(s.artist, c);
+            if (c > bestN) {
+                bestN = c;
+                best = s.artist;
+            }
+        }
+        if (best.isEmpty()) return "未知歌手";
+        return n.size() > 1 && bestN * 2 < songs.size() ? "多位歌手" : best;
+    }
+
+    /** Folders, by name (path when names repeat); songs by file name. */
+    public static List<Group> byFolder(List<Song> all) {
+        java.util.LinkedHashMap<String, Group> map = new java.util.LinkedHashMap<String, Group>();
+        for (Song s : all) {
+            String key = s.folderPath;
+            Group g = map.get(key);
+            if (g == null) {
+                g = new Group(key);
+                g.title = s.folder.isEmpty() ? "（根目錄）" : s.folder;
+                map.put(key, g);
+            }
+            g.songs.add(s);
+        }
+        final Collator col = collator();
+        List<Group> out = new ArrayList<Group>(map.values());
+        for (Group g : out) {
+            Collections.sort(g.songs, new Comparator<Song>() {
+                @Override
+                public int compare(Song a, Song b) {
+                    return col.compare(a.fileName, b.fileName);
+                }
+            });
+            String p = g.key.replaceFirst("^/storage/emulated/0/?", "");
+            g.subtitle = g.songs.size() + " 首" + (p.isEmpty() || p.equals(g.title) ? "" : " · " + p);
+        }
+        Collections.sort(out, new Comparator<Group>() {
+            @Override
+            public int compare(Group a, Group b) {
+                int r = col.compare(a.title, b.title);
+                return r != 0 ? r : col.compare(a.key, b.key);
+            }
+        });
+        return out;
     }
 
     public static boolean matches(Song s, String q) {

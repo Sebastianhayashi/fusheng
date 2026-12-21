@@ -365,6 +365,20 @@ public final class MainActivity extends Activity implements PlayerService.UiList
 
     // ------------------------------------------------------------------ page 1: library
 
+    private static final int MODE_ALBUM = 0, MODE_FOLDER = 1, MODE_ALL = 2;
+    private Segmented libModes;
+    private LinearLayout groupBar;
+    private TextView groupTitle, groupSub;
+    private Library.Group openGroup;
+    private List<Library.Group> groups = new ArrayList<Library.Group>();
+    private List<Song> groupedFrom;
+    private int groupedMode = -1;
+    private final List<Object> items = new ArrayList<Object>();
+    private int savedPos = -1, savedTop;
+    private final android.util.LruCache<Long, Bitmap> art = new android.util.LruCache<Long, Bitmap>(120);
+    private final java.util.Set<Long> artLoading = new java.util.HashSet<Long>();
+    private final java.util.concurrent.ExecutorService artExec = java.util.concurrent.Executors.newFixedThreadPool(2);
+
     private View buildLibraryPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -386,7 +400,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         head.addView(more, Ui.lp(dp(40), dp(40)));
         card.addView(head);
         search = new EditText(this);
-        search.setHint("搜尋歌名、歌手、專輯、檔名");
+        search.setHint("搜尋全部歌曲：歌名、歌手、專輯、檔名");
         search.setHintTextColor(Ui.TEXT3);
         search.setTextColor(Ui.TEXT);
         search.setTextSize(14);
@@ -407,7 +421,65 @@ public final class MainActivity extends Activity implements PlayerService.UiList
                 refreshLibrary();
             }
         });
-        card.addView(search, Ui.margins(Ui.lp(-1, -2), 0, dp(8), dp(6), dp(8)));
+        card.addView(search, Ui.margins(Ui.lp(-1, -2), 0, dp(8), dp(6), 0));
+        libModes = new Segmented(this, "專輯", "資料夾", "全部歌曲");
+        libModes.select(prefs.getInt(Settings.LIB_MODE, MODE_ALBUM), false);
+        libModes.setOnSelect(new Segmented.OnSelect() {
+            @Override
+            public void onSelect(int i) {
+                prefs.edit().putInt(Settings.LIB_MODE, i).apply();
+                openGroup = null;
+                savedPos = -1;
+                refreshLibrary();
+                list.setSelection(0);
+            }
+        });
+        card.addView(libModes, Ui.margins(Ui.lp(-1, -2), 0, dp(8), dp(6), dp(4)));
+
+        groupBar = Ui.row(this);
+        groupBar.setPadding(0, dp(4), 0, dp(4));
+        TextView back = Ui.text(this, "‹", 26, Ui.TEXT);
+        back.setPadding(dp(8), 0, dp(12), dp(2));
+        LinearLayout gt = new LinearLayout(this);
+        gt.setOrientation(LinearLayout.VERTICAL);
+        groupTitle = Ui.bold(this, "", 15, Ui.TEXT);
+        groupTitle.setSingleLine(true);
+        groupTitle.setEllipsize(TextUtils.TruncateAt.END);
+        groupSub = Ui.text(this, "", 12, Ui.TEXT2);
+        groupSub.setSingleLine(true);
+        groupSub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        gt.addView(groupTitle);
+        gt.addView(groupSub, Ui.margins(Ui.lp(-2, -2), 0, dp(3), 0, 0));
+        groupBar.addView(back);
+        groupBar.addView(gt, Ui.lp(0, -2, 1));
+        TextView playAll = pill("播放全部");
+        playAll.setTextColor(Ui.TEXT);
+        playAll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (svc != null && openGroup != null) {
+                    svc.setShuffle(false);
+                    svc.playList(openGroup.songs, 0);
+                    pager.setPage(1, true);
+                }
+            }
+        });
+        groupBar.addView(playAll, Ui.margins(Ui.lp(-2, -2), 0, 0, dp(6), 0));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeGroup();
+            }
+        });
+        gt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeGroup();
+            }
+        });
+        groupBar.setVisibility(View.GONE);
+        card.addView(groupBar, Ui.lp(-1, -2));
+
         FrameLayout listFrame = new FrameLayout(this);
         list = new ListView(this);
         list.setDivider(null);
@@ -419,8 +491,18 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         list.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(android.widget.AdapterView<?> p, View v, int pos, long id) {
-                if (svc == null) return;
-                svc.playList(new ArrayList<Song>(shown), pos);
+                if (svc == null || pos >= items.size()) return;
+                Object o = items.get(pos);
+                if (o instanceof Library.Group) {
+                    savedPos = list.getFirstVisiblePosition();
+                    View first = list.getChildAt(0);
+                    savedTop = first == null ? 0 : first.getTop();
+                    openGroup = (Library.Group) o;
+                    refreshLibrary();
+                    list.setSelection(0);
+                    return;
+                }
+                svc.playList(new ArrayList<Song>(shown), shown.indexOf(o));
                 pager.setPage(1, true);
             }
         });
@@ -450,6 +532,13 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         return page;
     }
 
+    private void closeGroup() {
+        if (openGroup == null) return;
+        openGroup = null;
+        refreshLibrary();
+        if (savedPos >= 0) list.setSelectionFromTop(savedPos, savedTop);
+    }
+
     private void openAppSettings() {
         try {
             startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -461,11 +550,10 @@ public final class MainActivity extends Activity implements PlayerService.UiList
     private void libraryMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         Menu menu = m.getMenu();
-        menu.add(0, 1, 0, "隨機播放全部");
-        menu.add(0, 2, 0, "依歌名排序");
-        menu.add(0, 3, 0, "依歌手排序");
-        menu.add(0, 4, 0, "依加入時間排序");
-        menu.add(0, 5, 0, "依資料夾排序");
+        menu.add(0, 1, 0, openGroup != null ? "隨機播放這個" + (libModes.selected() == MODE_FOLDER ? "資料夾" : "專輯") : "隨機播放全部");
+        menu.add(0, 2, 0, "全部歌曲：依歌名排序");
+        menu.add(0, 3, 0, "全部歌曲：依歌手排序");
+        menu.add(0, 4, 0, "全部歌曲：依加入時間排序");
         menu.add(0, 6, 0, "重新掃描音樂");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
@@ -473,13 +561,12 @@ public final class MainActivity extends Activity implements PlayerService.UiList
                 if (svc == null) return true;
                 switch (it.getItemId()) {
                     case 1:
-                        svc.shuffleAll(shown);
+                        svc.shuffleAll(openGroup != null || !shown.isEmpty() ? shown : svc.library());
                         pager.setPage(1, true);
                         break;
                     case 2: svc.setSort(Library.SORT_TITLE); break;
                     case 3: svc.setSort(Library.SORT_ARTIST); break;
                     case 4: svc.setSort(Library.SORT_ADDED); break;
-                    case 5: svc.setSort(Library.SORT_FOLDER); break;
                     case 6:
                         svc.loadLibrary(true);
                         toast("重新掃描中…");
@@ -493,12 +580,48 @@ public final class MainActivity extends Activity implements PlayerService.UiList
 
     private void refreshLibrary() {
         shown.clear();
+        items.clear();
         boolean canRead = Library.canRead(this);
         List<Song> all = svc == null ? new ArrayList<Song>() : svc.library();
         String q = search == null ? "" : search.getText().toString().trim();
-        for (Song s : all) if (Library.matches(s, q)) shown.add(s);
+        int mode = libModes.selected();
+        boolean searching = !q.isEmpty();
+        if (searching) {
+            for (Song s : all) if (Library.matches(s, q)) shown.add(s);
+            items.addAll(shown);
+        } else if (mode == MODE_ALL) {
+            shown.addAll(all);
+            items.addAll(shown);
+        } else {
+            if (groupedFrom != all || groupedMode != mode) {
+                groups = mode == MODE_FOLDER ? Library.byFolder(all) : Library.byAlbum(all);
+                groupedFrom = all;
+                groupedMode = mode;
+                if (openGroup != null) {          // library rescanned: find the same group again
+                    Library.Group again = null;
+                    for (Library.Group g : groups) if (g.key.equals(openGroup.key)) again = g;
+                    openGroup = again;
+                }
+            }
+            if (openGroup != null) {
+                shown.addAll(openGroup.songs);
+                items.addAll(shown);
+            } else {
+                items.addAll(groups);
+            }
+        }
+        boolean inGroup = !searching && mode != MODE_ALL && openGroup != null;
+        groupBar.setVisibility(inGroup ? View.VISIBLE : View.GONE);
+        libModes.setVisibility(searching ? View.GONE : View.VISIBLE);
+        if (inGroup) {
+            groupTitle.setText(openGroup.title);
+            groupSub.setText(openGroup.subtitle);
+        }
         adapter.notifyDataSetChanged();
-        libCount.setText(all.size() + " 首");
+        if (searching) libCount.setText(shown.size() + " / " + all.size() + " 首");
+        else if (mode == MODE_ALBUM) libCount.setText(all.size() + " 首 · " + groups.size() + " 張專輯");
+        else if (mode == MODE_FOLDER) libCount.setText(all.size() + " 首 · " + groups.size() + " 個資料夾");
+        else libCount.setText(all.size() + " 首");
         View empty = (View) libEmpty.getParent();
         if (!canRead) {
             libEmpty.setText("需要讀取音樂的權限，才能列出手機裡的歌");
@@ -508,7 +631,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
             libEmpty.setText("正在掃描音樂…");
             grantBtn.setVisibility(View.GONE);
             empty.setVisibility(View.VISIBLE);
-        } else if (shown.isEmpty()) {
+        } else if (items.isEmpty()) {
             libEmpty.setText(all.isEmpty() ? "手機裡沒有找到音樂檔" : "沒有符合的歌曲");
             grantBtn.setVisibility(View.GONE);
             empty.setVisibility(View.VISIBLE);
@@ -517,51 +640,146 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         }
     }
 
+    /** Album / folder cover: the first song's picture, loaded in the background. */
+    private void bindArt(final ImageView iv, final Library.Group g) {
+        final Song s = g.songs.get(0);
+        final long key = s.id;
+        iv.setTag(key);
+        Bitmap b = art.get(key);
+        if (b != null) {
+            iv.setImageBitmap(b);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            return;
+        }
+        iv.setImageResource(R.drawable.ic_note_small);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        if (Build.VERSION.SDK_INT < 29 || artLoading.contains(key)) return;
+        artLoading.add(key);
+        artExec.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap bm = null;
+                try {
+                    bm = getContentResolver().loadThumbnail(s.uri, new android.util.Size(dp(52), dp(52)), null);
+                } catch (Exception ignored) {
+                }
+                final Bitmap res = bm;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        artLoading.remove(key);
+                        if (res == null) return;
+                        art.put(key, res);
+                        if (Long.valueOf(key).equals(iv.getTag())) {
+                            iv.setImageBitmap(res);
+                            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     private final class SongAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return shown.size();
+            return items.size();
         }
 
         @Override
         public Object getItem(int i) {
-            return shown.get(i);
+            return items.get(i);
         }
 
         @Override
         public long getItemId(int i) {
-            return shown.get(i).id;
+            return i;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int i) {
+            return items.get(i) instanceof Library.Group ? 1 : 0;
         }
 
         @Override
         public View getView(int i, View v, ViewGroup parent) {
+            Object o = items.get(i);
+            Song cur = svc == null ? null : svc.current();
+            if (o instanceof Library.Group) return groupRow((Library.Group) o, v, cur);
             LinearLayout row;
-            TextView t1, t2;
             if (v == null) {
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setPadding(dp(12), dp(11), dp(12), dp(11));
-                t1 = Ui.text(MainActivity.this, "", 15, Ui.TEXT);
+                TextView t1 = Ui.text(MainActivity.this, "", 15, Ui.TEXT);
                 t1.setMaxLines(2);
                 t1.setEllipsize(TextUtils.TruncateAt.END);
-                t2 = Ui.text(MainActivity.this, "", 12.5f, Ui.TEXT2);
+                TextView t2 = Ui.text(MainActivity.this, "", 12.5f, Ui.TEXT2);
                 t2.setSingleLine(true);
                 t2.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(t1);
                 row.addView(t2, Ui.margins(Ui.lp(-2, -2), 0, dp(5), 0, 0));
-                AbsListLp lp = new AbsListLp();
-                row.setLayoutParams(lp);
+                row.setLayoutParams(new AbsListLp());
                 row.setTag(new TextView[]{t1, t2});
             } else {
                 row = (LinearLayout) v;
             }
             TextView[] tv = (TextView[]) row.getTag();
-            Song s = shown.get(i);
-            tv[0].setText(s.title);
-            tv[1].setText(s.subtitle());
-            boolean cur = svc != null && svc.current() != null && svc.current().id == s.id;
-            row.setBackground(cur ? Ui.round(Ui.SEL_BG, dp(10), Ui.SEL_BORDER, dp(1)) : null);
-            tv[0].setTextColor(cur ? 0xFFD9D3FF : Ui.TEXT);
+            Song s = (Song) o;
+            boolean album = openGroup != null && libModes.selected() == MODE_ALBUM && search.getText().length() == 0;
+            tv[0].setText(album && s.track % 1000 > 0 ? (s.track % 1000) + ".  " + s.title : s.title);
+            tv[1].setText(album ? (s.artist.isEmpty() ? s.fileName : s.artist) + " · " + Ui.time(s.durationMs) : s.subtitle());
+            boolean on = cur != null && cur.id == s.id;
+            row.setBackground(on ? Ui.round(Ui.SEL_BG, dp(10), Ui.SEL_BORDER, dp(1)) : null);
+            tv[0].setTextColor(on ? 0xFFD9D3FF : Ui.TEXT);
+            return row;
+        }
+
+        private View groupRow(Library.Group g, View v, Song cur) {
+            LinearLayout row;
+            if (v == null) {
+                row = Ui.row(MainActivity.this);
+                row.setPadding(dp(8), dp(8), dp(12), dp(8));
+                ImageView iv = new ImageView(MainActivity.this);
+                iv.setBackground(Ui.round(Ui.CARD_HI, dp(8)));
+                iv.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline o) {
+                        o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(8));
+                    }
+                });
+                iv.setClipToOutline(true);
+                row.addView(iv, Ui.lp(dp(52), dp(52)));
+                LinearLayout texts = new LinearLayout(MainActivity.this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                TextView t1 = Ui.text(MainActivity.this, "", 15, Ui.TEXT);
+                t1.setMaxLines(2);
+                t1.setEllipsize(TextUtils.TruncateAt.END);
+                TextView t2 = Ui.text(MainActivity.this, "", 12.5f, Ui.TEXT2);
+                t2.setSingleLine(true);
+                t2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                texts.addView(t1);
+                texts.addView(t2, Ui.margins(Ui.lp(-2, -2), 0, dp(5), 0, 0));
+                row.addView(texts, Ui.margins(Ui.lp(0, -2, 1), dp(12), 0, 0, 0));
+                TextView chev = Ui.text(MainActivity.this, "›", 22, Ui.TEXT3);
+                row.addView(chev, Ui.margins(Ui.lp(-2, -2), dp(8), 0, 0, 0));
+                row.setLayoutParams(new AbsListLp());
+                row.setTag(new Object[]{iv, t1, t2});
+            } else {
+                row = (LinearLayout) v;
+            }
+            Object[] tag = (Object[]) row.getTag();
+            ((TextView) tag[1]).setText(g.title);
+            ((TextView) tag[2]).setText(g.subtitle);
+            bindArt((ImageView) tag[0], g);
+            boolean on = g.contains(cur);
+            row.setBackground(on ? Ui.round(Ui.SEL_BG, dp(10), Ui.SEL_BORDER, dp(1)) : null);
+            ((TextView) tag[1]).setTextColor(on ? 0xFFD9D3FF : Ui.TEXT);
             return row;
         }
     }
@@ -1341,7 +1559,9 @@ public final class MainActivity extends Activity implements PlayerService.UiList
 
     @Override
     public void onBackPressed() {
-        if (pager.page() != 1) pager.setPage(1, true);
+        if (pager.page() == 0 && search.getText().length() > 0) search.setText("");
+        else if (pager.page() == 0 && openGroup != null) closeGroup();
+        else if (pager.page() != 1) pager.setPage(1, true);
         else moveTaskToBack(true);
     }
 }
