@@ -29,14 +29,14 @@ public final class GoniometerView extends View {
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(Ui.dp(c, 1));
         ring.setColor(Ui.GRID);
-        fill.setColor(0x558B7CF6);
+        fill.setColor(Ui.alpha(Ui.GRAPH, 0x55));
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Ui.dp(c, 1.5f));
-        edge.setColor(0xFFD9D3FF);
+        edge.setColor(Ui.mix(Ui.GRAPH, 0xFFFFFFFF, 0.65f));
         label.setColor(Ui.TEXT2);
         label.setTextSize(Ui.sp(c, 12));
         label.setTextAlign(Paint.Align.CENTER);
-        dot.setColor(Ui.ACCENT);
+        dot.setColor(Ui.GRAPH);
         bg.setColor(0xFF191724);
     }
 

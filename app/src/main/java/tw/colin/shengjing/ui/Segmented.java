@@ -15,6 +15,7 @@ public final class Segmented extends LinearLayout {
     private final TextView[] tabs;
     private int selected;
     private OnSelect listener;
+    private int selColor = 0;
 
     public Segmented(Context c, String... labels) {
         super(c);
@@ -40,6 +41,12 @@ public final class Segmented extends LinearLayout {
         select(0, false);
     }
 
+    /** Fill colour of the selected tab (default: the main colour's dark shade). */
+    public void setSelectedColor(int c) {
+        selColor = c;
+        select(selected, false);
+    }
+
     public void setOnSelect(OnSelect l) {
         listener = l;
     }
@@ -52,8 +59,9 @@ public final class Segmented extends LinearLayout {
         selected = i;
         for (int k = 0; k < tabs.length; k++) {
             boolean on = k == i;
-            tabs[k].setBackground(on ? Ui.round(Ui.ACCENT_DIM, Ui.dp(getContext(), 8)) : null);
-            tabs[k].setTextColor(on ? Ui.TEXT : Ui.TEXT2);
+            int fill = selColor != 0 ? selColor : Ui.ACCENT_DIM;
+            tabs[k].setBackground(on ? Ui.round(fill, Ui.dp(getContext(), 8)) : null);
+            tabs[k].setTextColor(on ? Ui.onColor(fill) : Ui.TEXT2);
         }
         if (notify && listener != null) listener.onSelect(i);
     }

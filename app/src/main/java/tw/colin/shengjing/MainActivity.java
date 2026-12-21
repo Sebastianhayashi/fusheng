@@ -120,6 +120,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = Settings.get(this);
+        Ui.applyTheme(prefs.getInt(Settings.THEME_ACCENT, 0), prefs.getInt(Settings.THEME_GRAPH, 0));
         Window w = getWindow();
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(Color.TRANSPARENT);
@@ -628,6 +629,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         menu.add(0, 3, 0, "全部歌曲：依歌手排序");
         menu.add(0, 4, 0, "全部歌曲：依加入時間排序");
         menu.add(0, 6, 0, "重新掃描音樂");
+        menu.add(0, 7, 0, "顏色設定…");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem it) {
@@ -643,6 +645,9 @@ public final class MainActivity extends Activity implements PlayerService.UiList
                     case 6:
                         svc.loadLibrary(true);
                         toast("重新掃描中…");
+                        break;
+                    case 7:
+                        ColorSettingsDialog.show(MainActivity.this);
                         break;
                 }
                 return true;
@@ -809,7 +814,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
             tv[1].setText(album ? (s.artist.isEmpty() ? s.fileName : s.artist) + " · " + Ui.time(s.durationMs) : s.subtitle());
             boolean on = cur != null && cur.id == s.id;
             row.setBackground(on ? Ui.round(Ui.SEL_BG, dp(10), Ui.SEL_BORDER, dp(1)) : null);
-            tv[0].setTextColor(on ? 0xFFD9D3FF : Ui.TEXT);
+            tv[0].setTextColor(on ? Ui.ACCENT_LIGHT : Ui.TEXT);
             return row;
         }
 
@@ -852,7 +857,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
             bindArt((ImageView) tag[0], g);
             boolean on = g.contains(cur);
             row.setBackground(on ? Ui.round(Ui.SEL_BG, dp(10), Ui.SEL_BORDER, dp(1)) : null);
-            ((TextView) tag[1]).setTextColor(on ? 0xFFD9D3FF : Ui.TEXT);
+            ((TextView) tag[1]).setTextColor(on ? Ui.ACCENT_LIGHT : Ui.TEXT);
             return row;
         }
     }
@@ -892,7 +897,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         artist = Ui.text(this, "到「音樂庫」點一首歌開始播放", 14, Ui.TEXT2);
         artist.setMaxLines(1);
         artist.setEllipsize(TextUtils.TruncateAt.END);
-        badge = Ui.text(this, "", 12, 0xFFB9B0F0);
+        badge = Ui.text(this, "", 12, Ui.ACCENT_PALE);
         badge.setBackground(Ui.round(0x00000000, dp(6), Ui.SEL_BORDER, dp(1)));
         badge.setPadding(dp(8), dp(4), dp(8), dp(4));
         info.addView(title);
@@ -963,6 +968,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         });
         playBtn = iconButton(R.drawable.ic_play, 58, true);
         playBtn.setBackground(Ui.ripple(Ui.round(Ui.ACCENT, dp(29)), dp(29)));
+        playBtn.setImageTintList(ColorStateList.valueOf(Ui.onColor(Ui.ACCENT)));
         playBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1073,6 +1079,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         menu.add(0, 14, 0, "簡體轉繁體").setCheckable(true).setChecked(prefs.getBoolean(Settings.S2T, true));
         menu.add(0, 15, 0, "優先用檔案內的歌詞").setCheckable(true).setChecked(prefs.getBoolean(Settings.LOCAL_FIRST, true));
         menu.add(0, 16, 0, "優先的歌詞來源…");
+        menu.add(0, 18, 0, "顏色設定…");
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager())
             menu.add(0, 17, 0, "允許讀取同資料夾的 .lrc 檔…");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -1097,6 +1104,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
                     case 15: toggle(Settings.LOCAL_FIRST, true); lc.settingsChanged(); break;
                     case 16: chooseSource(); break;
                     case 17: askAllFiles(); break;
+                    case 18: ColorSettingsDialog.show(MainActivity.this); break;
                 }
                 return true;
             }
@@ -1226,6 +1234,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         LinearLayout ph = Ui.card(this);
         ph.addView(Ui.header(this, "聲場與相位分析", Ui.text(this, "動態分布", 12, Ui.TEXT2)));
         phaseTabs = new Segmented(this, "即時", "整首抽樣分析");
+        phaseTabs.setSelectedColor(Ui.GRAPH_DIM);
         phaseTabs.setOnSelect(new Segmented.OnSelect() {
             @Override
             public void onSelect(int i) {
@@ -1259,7 +1268,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         normBox.setText("標準化");
         normBox.setTextColor(Ui.TEXT2);
         normBox.setTextSize(13);
-        normBox.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
+        normBox.setButtonTintList(ColorStateList.valueOf(Ui.GRAPH));
         normBox.setChecked(prefs.getBoolean(Settings.GONIO_NORM, true));
         normBox.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override
@@ -1276,8 +1285,8 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         sBal = new Ui.Stat(this, "左右能量平衡");
         ph.addView(Ui.statRow(this, sCorr, sSide, sBal), Ui.margins(Ui.lp(-1, -2), 0, dp(8), 0, 0));
         LinearLayout dbRow = Ui.row(this);
-        dbL = Ui.text(this, "L —", 12, 0xFFB3A8FF);
-        dbR = Ui.text(this, "R —", 12, 0xFFB3A8FF);
+        dbL = Ui.text(this, "L —", 12, Ui.GRAPH_LIGHT);
+        dbR = Ui.text(this, "R —", 12, Ui.GRAPH_LIGHT);
         dbR.setGravity(Gravity.END);
         dbRow.addView(dbL, Ui.lp(0, -2, 1));
         dbRow.addView(dbR, Ui.lp(0, -2, 1));
@@ -1356,6 +1365,7 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         LinearLayout sr = Ui.card(this);
         sr.addView(Ui.header(this, "採樣率分析", null));
         rateTabs = new Segmented(this, "檔案", "裝置");
+        rateTabs.setSelectedColor(Ui.GRAPH_DIM);
         rateTabs.setOnSelect(new Segmented.OnSelect() {
             @Override
             public void onSelect(int i) {
@@ -1367,6 +1377,8 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         rBits = new Ui.Stat(this, "原始位元深度");
         rCh = new Ui.Stat(this, "聲道");
         sr.addView(Ui.statRow(this, rRate, rBits, rCh), Ui.margins(Ui.lp(-1, -2), 0, dp(10), 0, 0));
+        for (Ui.Stat cell : new Ui.Stat[]{sCorr, sSide, sBal, sMean, sMin, sNeg, rRate, rBits, rCh})
+            cell.value.setTextColor(Ui.GRAPH_LIGHT);
         rateNote = Ui.text(this, "", 12, Ui.TEXT2);
         rateNote.setLineSpacing(0, 1.3f);
         sr.addView(rateNote, Ui.margins(Ui.lp(-1, -2), 0, dp(8), 0, 0));

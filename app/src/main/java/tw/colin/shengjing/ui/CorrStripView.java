@@ -26,7 +26,7 @@ public final class CorrStripView extends View {
         bg.setColor(0xFF191724);
         pos.setColor(0xFFE6E2FF);
         pos.setStrokeWidth(Ui.dp(c, 1.5f));
-        up.setColor(Ui.ACCENT);
+        up.setColor(Ui.GRAPH);
         down.setColor(Ui.NEG);
         axis.setColor(Ui.GRID);
     }

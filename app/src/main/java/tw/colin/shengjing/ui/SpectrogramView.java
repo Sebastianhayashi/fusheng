@@ -30,19 +30,15 @@ public final class SpectrogramView extends View {
         for (int i = 0; i < 256; i++) palette[i] = colour(i / 255f);
     }
 
-    /** Dark → deep purple → violet → pale lilac. */
+    /** Dark background → deep shade → the analysis colour → its pale tint → near white. */
     private static int colour(float t) {
-        float[][] stops = {{0, 0x19, 0x17, 0x24}, {0.35f, 0x2E, 0x1F, 0x6E}, {0.65f, 0x6A, 0x4F, 0xE0},
-                {0.85f, 0xA9, 0x9B, 0xFF}, {1, 0xF2, 0xEE, 0xFF}};
-        for (int i = 1; i < stops.length; i++) {
-            if (t <= stops[i][0]) {
-                float[] a = stops[i - 1], b = stops[i];
-                float k = (t - a[0]) / (b[0] - a[0]);
-                int r = (int) (a[1] + (b[1] - a[1]) * k), g = (int) (a[2] + (b[2] - a[2]) * k), bl = (int) (a[3] + (b[3] - a[3]) * k);
-                return 0xFF000000 | (r << 16) | (g << 8) | bl;
-            }
+        int g = Ui.GRAPH;
+        int[] c = {0xFF191724, Ui.mix(g, 0xFF191724, 0.72f), Ui.mix(g, 0xFF000000, 0.1f), Ui.mix(g, 0xFFFFFFFF, 0.35f), 0xFFF4F2FF};
+        float[] at = {0, 0.35f, 0.65f, 0.85f, 1};
+        for (int i = 1; i < at.length; i++) {
+            if (t <= at[i]) return Ui.mix(c[i - 1], c[i], (t - at[i - 1]) / (at[i] - at[i - 1]));
         }
-        return 0xFFF2EEFF;
+        return c[c.length - 1];
     }
 
     /** Pull any new columns from the analyzer's history. */

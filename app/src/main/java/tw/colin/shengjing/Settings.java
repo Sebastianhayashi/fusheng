@@ -26,6 +26,8 @@ public final class Settings {
     public static final String QUEUE = "queue";                 // comma-separated ids
     public static final String GONIO_ZOOM = "gonio_zoom";
     public static final String GONIO_NORM = "gonio_norm";
+    public static final String THEME_ACCENT = "theme_accent";   // ARGB, 0 = default purple
+    public static final String THEME_GRAPH = "theme_graph";     // ARGB, 0 = same as the main colour
 
     private Settings() {}
 

@@ -35,6 +35,7 @@ import tw.colin.shengjing.ui.Pager;
 @Config(sdk = 35, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class SmokeTest {
+    static String PREFIX = "";
 
     static void set(Object o, String name, Object v) throws Exception {
         Class<?> c = o.getClass();
@@ -68,14 +69,14 @@ public class SmokeTest {
         Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(b));
         new File("shots").mkdirs();
-        FileOutputStream o = new FileOutputStream("shots/" + name + ".png");
+        FileOutputStream o = new FileOutputStream("shots/" + PREFIX + name + ".png");
         b.compress(Bitmap.CompressFormat.PNG, 100, o);
         o.close();
         System.out.println("shot " + name + " " + b.getWidth() + "x" + b.getHeight());
     }
 
-    @Test
-    public void launchAndRender() throws Exception {
+    public void launchAndRenderWith(String prefix) throws Exception {
+        PREFIX = prefix;
         Application app = RuntimeEnvironment.getApplication();
         PlayerService svc = Robolectric.buildService(PlayerService.class).create().get();
         List<Song> songs = new ArrayList<Song>();
@@ -260,6 +261,22 @@ public class SmokeTest {
         java.util.List<?> rowsList = (java.util.List<?>) invokeStatic(TrackInfoDialog.class, "collect", app, songs.get(0), "LRCLIB · 已自動匹配");
         System.out.println("info rows " + rowsList.size());
 
+        // colour settings dialog
+        org.robolectric.shadows.ShadowDialog.reset();
+        ColorSettingsDialog.show(a);
+        idle();
+        android.app.Dialog cd = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        if (cd == null) throw new AssertionError("no colour dialog");
+        View cv = cd.getWindow().getDecorView();
+        cv.measure(View.MeasureSpec.makeMeasureSpec(1100, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2600, View.MeasureSpec.AT_MOST));
+        cv.layout(0, 0, cv.getMeasuredWidth(), cv.getMeasuredHeight());
+        Bitmap cb = Bitmap.createBitmap(cv.getWidth(), cv.getHeight(), Bitmap.Config.ARGB_8888);
+        cv.draw(new Canvas(cb));
+        FileOutputStream co = new FileOutputStream("shots/color_dialog.png");
+        cb.compress(Bitmap.CompressFormat.PNG, 100, co);
+        co.close();
+        cd.dismiss();
+
         // real transport calls: the decoder can't run here, so this exercises the error path
         svc.playList(songs, 1);
         idle();
@@ -268,6 +285,18 @@ public class SmokeTest {
         a.onPlayerChanged();
         ctl.pause().stop().destroy();
         System.out.println("OK");
+    }
+
+    @Test
+    public void themed() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Settings.get(app).edit().putInt(Settings.THEME_ACCENT, 0xFF2DD4BF).putInt(Settings.THEME_GRAPH, 0xFFFACC15).commit();
+        launchAndRenderWith("themed_");
+    }
+
+    @Test
+    public void launchAndRender() throws Exception {
+        launchAndRenderWith("");
     }
 
     static Object invokeStatic(Class<?> c, String name, Object... args) throws Exception {

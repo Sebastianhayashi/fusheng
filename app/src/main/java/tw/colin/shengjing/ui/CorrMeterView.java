@@ -14,7 +14,7 @@ public final class CorrMeterView extends View {
     public CorrMeterView(Context c) {
         super(c);
         track.setColor(Ui.CARD);
-        bar.setColor(Ui.ACCENT);
+        bar.setColor(Ui.GRAPH);
         label.setColor(Ui.TEXT2);
         label.setTextSize(Ui.sp(c, 11));
         label.setTextAlign(Paint.Align.RIGHT);
@@ -41,7 +41,7 @@ public final class CorrMeterView extends View {
         c.drawText("−1", tx, bot + label.getTextSize() * 0.3f, label);
         if (Double.isNaN(value)) return;
         float y = mid - (float) value * (bot - top) / 2;
-        bar.setColor(value < 0 ? Ui.NEG : Ui.ACCENT);
+        bar.setColor(value < 0 ? Ui.NEG : Ui.GRAPH);
         c.drawRect(x0, Math.min(mid, y), x1, Math.max(mid, y), bar);
     }
 }

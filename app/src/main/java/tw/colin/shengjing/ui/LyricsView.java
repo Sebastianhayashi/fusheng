@@ -292,7 +292,7 @@ public final class LyricsView extends View {
             if (layRoma[i] != null) {
                 c.save();
                 c.translate(0, yy + subGap);
-                roma.setColor(cur ? 0xFFB9B0F0 : Ui.TEXT3);
+                roma.setColor(cur ? Ui.ACCENT_PALE : Ui.TEXT3);
                 layRoma[i].draw(c);
                 c.restore();
                 yy += subGap + layRoma[i].getHeight();
@@ -300,7 +300,7 @@ public final class LyricsView extends View {
             if (layTrans[i] != null) {
                 c.save();
                 c.translate(0, yy + subGap);
-                sub.setColor(cur ? 0xFFCFC9F5 : Ui.TEXT3);
+                sub.setColor(cur ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.6f) : Ui.TEXT3);
                 layTrans[i].draw(c);
                 c.restore();
             }

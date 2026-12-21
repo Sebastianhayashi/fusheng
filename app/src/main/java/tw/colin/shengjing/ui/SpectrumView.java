@@ -24,7 +24,7 @@ public final class SpectrumView extends View {
         label.setTextSize(Ui.sp(c, 11));
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeWidth(Ui.dp(c, 1.2f));
-        line.setColor(0xFFB3A8FF);
+        line.setColor(Ui.GRAPH_LIGHT);
         bg.setColor(0xFF191724);
     }
 
@@ -82,7 +82,7 @@ public final class SpectrumView extends View {
         }
         area.lineTo(right, bottom);
         area.close();
-        fill.setShader(new LinearGradient(0, top, 0, bottom, 0x998B7CF6, 0x108B7CF6, Shader.TileMode.CLAMP));
+        fill.setShader(new LinearGradient(0, top, 0, bottom, Ui.alpha(Ui.GRAPH, 0x99), Ui.alpha(Ui.GRAPH, 0x10), Shader.TileMode.CLAMP));
         c.drawPath(area, fill);
         c.drawPath(path, line);
     }

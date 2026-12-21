@@ -20,18 +20,63 @@ public final class Ui {
     public static final int CARD = 0xFF242130;
     public static final int CARD_HI = 0xFF2B2740;
     public static final int BORDER = 0xFF2E2A3C;
-    public static final int ACCENT = 0xFF8B7CF6;
-    public static final int ACCENT_DIM = 0xFF5B4DC4;
-    public static final int ACCENT_SOFT = 0x338B7CF6;
+    /** Default main colour (the desktop app's purple). */
+    public static final int DEFAULT_ACCENT = 0xFF8B7CF6;
+    // Main colour and its shades: set by applyTheme from the user's choice.
+    public static int ACCENT = DEFAULT_ACCENT;
+    public static int ACCENT_DIM = 0xFF5B4DC4;      // selected tab / filled pill
+    public static int ACCENT_SOFT = 0x338B7CF6;
+    public static int ACCENT_LIGHT = 0xFFD9D3FF;    // highlighted text on dark
+    public static int ACCENT_PALE = 0xFFB9B0F0;     // badge / current romaji
+    // Analysis colour (spectrum, spectrogram, phase graph, correlation, sample-rate values)
+    public static int GRAPH = DEFAULT_ACCENT;
+    public static int GRAPH_LIGHT = 0xFFB3A8FF;
+    public static int GRAPH_DIM = 0xFF5B4DC4;
     public static final int TEXT = 0xFFECEAF4;
     public static final int TEXT2 = 0xFFA6A2B8;
     public static final int TEXT3 = 0xFF6F6A82;
     public static final int GRID = 0xFF2A2638;
     public static final int NEG = 0xFFE8708A;
-    public static final int SEL_BG = 0xFF2A2445;
-    public static final int SEL_BORDER = 0xFF4B3F86;
+    public static int SEL_BG = 0xFF2A2445;
+    public static int SEL_BORDER = 0xFF4B3F86;
 
     private Ui() {}
+
+    /** Mixes a toward b by t (0 = a, 1 = b), opaque result. */
+    public static int mix(int a, int b, float t) {
+        int r = Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);
+        int g = Math.round(((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t);
+        int bl = Math.round((a & 0xFF) * (1 - t) + (b & 0xFF) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
+
+    public static int alpha(int c, int a) {
+        return (c & 0x00FFFFFF) | (a << 24);
+    }
+
+    /** Sets the main and analysis colours and every shade derived from them. graph 0 = same as the main colour. */
+    public static void applyTheme(int accent, int graph) {
+        if (accent == 0) accent = DEFAULT_ACCENT;
+        accent |= 0xFF000000;
+        if (graph == 0) graph = accent;
+        graph |= 0xFF000000;
+        ACCENT = accent;
+        ACCENT_DIM = mix(accent, 0xFF000000, 0.32f);
+        ACCENT_SOFT = alpha(accent, 0x33);
+        ACCENT_LIGHT = mix(accent, 0xFFFFFFFF, 0.7f);
+        ACCENT_PALE = mix(accent, 0xFFFFFFFF, 0.45f);
+        SEL_BG = mix(accent, PANEL, 0.82f);
+        SEL_BORDER = mix(accent, PANEL, 0.5f);
+        GRAPH = graph;
+        GRAPH_LIGHT = mix(graph, 0xFFFFFFFF, 0.4f);
+        GRAPH_DIM = mix(graph, 0xFF000000, 0.32f);
+    }
+
+    /** Text that reads on top of a filled colour: dark on light colours, white otherwise. */
+    public static int onColor(int c) {
+        double l = 0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF);
+        return l > 170 ? 0xFF14121B : 0xFFFFFFFF;
+    }
 
     public static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
