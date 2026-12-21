@@ -1,0 +1,34 @@
+package tw.colin.shengjing;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Preference keys and defaults. Lyric options default to FloatLyrics' own defaults. */
+public final class Settings {
+    public static final String FILE = "settings";
+
+    public static final String SOURCE_FIRST = "source_first";   // netease | qq | kugou | lrclib
+    public static final String S2T = "s2t";
+    public static final String SMART_MATCH = "smart_match";
+    public static final String MT_MODE = "mt_mode";             // off | google
+    public static final String ROMAJI = "romaji";
+    public static final String WORD_SYNC = "word_sync";
+    public static final String SHOW_TRANS = "show_trans";
+    public static final String SHOW_ROMA = "show_roma";
+    public static final String LOCAL_FIRST = "local_first";     // use embedded / .lrc lyrics first
+    public static final String SORT = "sort";
+    public static final String LOOP = "loop";                   // 0 off, 1 all, 2 one
+    public static final String SHUFFLE = "shuffle";
+    public static final String VOLUME = "volume";
+    public static final String LAST_SONG = "last_song";
+    public static final String LAST_POS = "last_pos";
+    public static final String QUEUE = "queue";                 // comma-separated ids
+    public static final String GONIO_ZOOM = "gonio_zoom";
+    public static final String GONIO_NORM = "gonio_norm";
+
+    private Settings() {}
+
+    public static SharedPreferences get(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+}
