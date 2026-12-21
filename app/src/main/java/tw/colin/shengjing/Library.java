@@ -32,6 +32,7 @@ public final class Library {
                 MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.TRACK,
                 Build.VERSION.SDK_INT >= 29 ? MediaStore.Audio.Media.RELATIVE_PATH : MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.DATE_MODIFIED,
         };
         // Music, plus untagged long audio that isn't a ringtone / alarm / notification sound
         String sel = MediaStore.Audio.Media.IS_MUSIC + " != 0 OR (" + MediaStore.Audio.Media.DURATION + " >= 30000 AND "
@@ -64,6 +65,7 @@ public final class Library {
                 s.albumId = c.isNull(10) ? -1 : c.getLong(10);
                 s.track = c.isNull(11) ? 0 : c.getInt(11);
                 s.folderPath = folderPath;
+                s.dateModified = c.isNull(13) ? 0 : c.getLong(13);
                 out.add(s);
             }
         } catch (RuntimeException ignored) {

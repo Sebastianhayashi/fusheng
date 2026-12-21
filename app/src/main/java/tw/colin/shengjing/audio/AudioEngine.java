@@ -162,7 +162,8 @@ public final class AudioEngine {
         // song frame of track frame 0 since the last flush, and the head position read right after it
         volatile long baseFrame;
         volatile long headBase;
-        long writtenSinceBase;
+        volatile long writtenSinceBase;
+        boolean padded;
 
         Worker(Uri uri, long startUs, boolean play) {
             super("decoder");
@@ -432,20 +433,18 @@ public final class AudioEngine {
             return writtenSinceBase - Math.max(0, head);
         }
 
-        /** Seeks the extractor and restarts the track from song time us. */
+        /**
+         * Seeks the extractor and restarts from song time us. The AudioTrack is replaced with a fresh one:
+         * after pause/flush (and after a track has played to its end) some devices keep reporting the old
+         * play-head position for a while, which froze the position and the analysis after a replay or seek.
+         * A new track always starts counting from 0.
+         */
         private void beginAt(MediaExtractor ex, MediaCodec codec, long us, boolean flushCodec) {
             if (us > 0 || flushCodec) ex.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
             if (flushCodec) codec.flush();
+            padded = false;
             AudioTrack t = track;
-            if (t != null) {
-                try {
-                    t.pause();
-                    t.flush();
-                    headBase = t.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-                    if (playing) t.play();
-                } catch (IllegalStateException ignored) {
-                }
-            }
+            if (t != null) makeTrack(t.getChannelCount());
             writtenSinceBase = 0;
             baseFrame = rate > 0 ? us * rate / 1000000L : 0;
             ring.reset(baseFrame);
@@ -503,7 +502,11 @@ public final class AudioEngine {
             }
         }
 
-        /** Everything is written: wait for the track to play it out, then report the end once. */
+        /**
+         * Everything is written: wait for the track to play it out, then report the end once. A little
+         * silence goes in after the last frame so a short tail isn't left below the track's start threshold
+         * (no stop(), which leaves the play-head unreliable on some devices).
+         */
         private void waitForDrain() throws InterruptedException {
             AudioTrack t = track;
             if (t == null || ended) {
@@ -512,18 +515,14 @@ public final class AudioEngine {
                 }
                 return;
             }
-            long head = (t.getPlaybackHeadPosition() & 0xFFFFFFFFL) - headBase;
-            boolean done = head >= writtenSinceBase - 16;
-            if (!done && playing) {
-                // a short last bit may sit below the track's start threshold: stop() plays it out
-                if (writtenSinceBase - head < rate / 5) {
-                    try {
-                        t.stop();
-                    } catch (IllegalStateException ignored) {
-                    }
-                }
+            if (!padded) {
+                padded = true;
+                int ch = t.getChannelCount();
+                float[] zeros = new float[Math.max(1, rate / 4) * ch];
+                writeAll(zeros, 0, zeros.length);     // not counted in writtenSinceBase
             }
-            if (done) {
+            long head = (t.getPlaybackHeadPosition() & 0xFFFFFFFFL) - headBase;
+            if (head >= writtenSinceBase - 16) {
                 ended = true;
                 main.post(new Runnable() {
                     @Override

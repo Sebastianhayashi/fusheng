@@ -18,6 +18,26 @@ public final class TagLyrics {
 
     private TagLyrics() {}
 
+    /** The comment tag (Vorbis COMMENT / DESCRIPTION, ID3 COMM, MP4 ©cmt), or null. */
+    public static String comment(ByteSource s) throws IOException {
+        String[] box = new String[1];
+        COMMENT_OUT.set(box);
+        try {
+            read(s);
+        } finally {
+            COMMENT_OUT.remove();
+        }
+        return box[0];
+    }
+
+    /** When set, the parsers below also store the comment they meet here. */
+    private static final ThreadLocal<String[]> COMMENT_OUT = new ThreadLocal<String[]>();
+
+    private static void sawComment(String c) {
+        String[] box = COMMENT_OUT.get();
+        if (box != null && box[0] == null && c != null && !c.trim().isEmpty()) box[0] = c.trim();
+    }
+
     /** The lyrics text, or null when the file has none. */
     public static String read(ByteSource s) throws IOException {
         String r = null;
@@ -72,6 +92,8 @@ public final class TagLyrics {
             if (v.trim().isEmpty()) continue;
             if (k.equals("LYRICS") || k.equals("SYNCEDLYRICS") || k.equals("LRC")) {
                 if (synced == null) synced = v;
+            } else if (k.equals("COMMENT") || k.equals("DESCRIPTION")) {
+                sawComment(v);
             } else if (k.equals("UNSYNCEDLYRICS") || k.equals("UNSYNCED LYRICS") || k.equals("UNSYNCED_LYRICS")) {
                 if (unsynced == null) unsynced = v;
             }
@@ -115,6 +137,10 @@ public final class TagLyrics {
             if (!compressedOrEncrypted) {
                 if (id.equals("USLT") && uslt == null) uslt = uslt(f);
                 else if (id.equals("SYLT") && sylt == null) sylt = sylt(f);
+                else if (id.equals("COMM")) {
+                    String c = uslt(f);                  // same layout: encoding, language, description, text
+                    if (c != null && !c.contains("iTunNORM") && !c.contains("iTunSMPB")) sawComment(c);
+                }
             }
             p = start + fsize;
         }
@@ -241,6 +267,12 @@ public final class TagLyrics {
         if (peek.length == 8 && !isAtomName(ByteSource.ascii(peek, 4, 4))) metaStart += 4;
         long[] ilst = findAtom(s, metaStart, meta[1], "ilst");
         if (ilst == null) return null;
+        long[] cmt = findAtom(s, ilst[0], ilst[1], "\u00A9cmt");
+        if (cmt != null) {
+            long[] cd = findAtom(s, cmt[0], cmt[1], "data");
+            if (cd != null && cd[1] - cd[0] > 8 && cd[1] - cd[0] < 65536)
+                sawComment(new String(s.bytes(cd[0] + 8, (int) (cd[1] - cd[0] - 8)), UTF8));
+        }
         long[] lyr = findAtom(s, ilst[0], ilst[1], "\u00A9lyr");
         if (lyr == null) return null;
         long[] data = findAtom(s, lyr[0], lyr[1], "data");

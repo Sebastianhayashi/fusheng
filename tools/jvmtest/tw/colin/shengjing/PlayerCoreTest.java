@@ -348,6 +348,9 @@ public final class PlayerCoreTest {
         String lrc = "[00:01.00]第一句\n[00:03.50]二番目の歌詞";
         byte[] f = flacFile(48000, 2, 16, 10, vorbisBlock("TITLE=x", "LYRICS=" + lrc));
         eq(lrc, TagLyrics.read(ByteSource.of(f)), "flac LYRICS");
+        f = flacFile(48000, 2, 16, 10, vorbisBlock("COMMENT=https://example.com/a", "LYRICS=x"));
+        eq("https://example.com/a", TagLyrics.comment(ByteSource.of(f)), "flac COMMENT");
+        eq(null, TagLyrics.comment(ByteSource.of(flacFile(48000, 2, 16, 10, vorbisBlock("TITLE=t")))), "no comment");
         f = flacFile(48000, 2, 16, 10, new byte[]{1, 0, 0, 2, 0, 0}, vorbisBlock("unsyncedlyrics=純文字\n第二行"));
         eq("純文字\n第二行", TagLyrics.read(ByteSource.of(f)), "flac UNSYNCEDLYRICS after padding block");
         eq(null, TagLyrics.read(ByteSource.of(flacFile(48000, 2, 16, 10))), "flac without lyrics");
@@ -362,6 +365,9 @@ public final class PlayerCoreTest {
         uslt = cat(new byte[]{1}, s("eng"), new byte[]{(byte) 0xFF, (byte) 0xFE, 0, 0}, u16);
         mp3 = cat(id3Tag(3, frame(3, "USLT", uslt)), new byte[50]);
         eq("歌詞テスト", TagLyrics.read(ByteSource.of(mp3)), "id3v2.3 USLT utf-16");
+        byte[] comm = cat(new byte[]{3}, s("eng"), new byte[]{0}, "好歌".getBytes(UTF8));
+        mp3 = cat(id3Tag(3, frame(3, "COMM", comm)), new byte[50]);
+        eq("好歌", TagLyrics.comment(ByteSource.of(mp3)), "id3 COMM");
 
         byte[] sylt = cat(new byte[]{3}, s("jpn"), new byte[]{2, 1}, new byte[]{0},
                 "一".getBytes(UTF8), new byte[]{0}, be32(1500), "二".getBytes(UTF8), new byte[]{0}, be32(62340));

@@ -240,6 +240,26 @@ public class SmokeTest {
         sv.scrollTo(0, 0);
         shot(root, "page2_whole_tab");
 
+        // track info dialog (MediaMetadataRetriever has nothing here, so MediaStore / header values show)
+        TrackInfoDialog.show(a, songs.get(0));
+        for (int k = 0; k < 50 && org.robolectric.shadows.ShadowDialog.getLatestDialog() == null; k++) {
+            Thread.sleep(50);
+            idle();
+        }
+        android.app.Dialog dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        if (dlg == null) throw new AssertionError("no info dialog");
+        View dv = dlg.getWindow().getDecorView();
+        dv.measure(View.MeasureSpec.makeMeasureSpec(1100, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.AT_MOST));
+        dv.layout(0, 0, dv.getMeasuredWidth(), dv.getMeasuredHeight());
+        Bitmap db = Bitmap.createBitmap(dv.getWidth(), dv.getHeight(), Bitmap.Config.ARGB_8888);
+        dv.draw(new Canvas(db));
+        FileOutputStream fo = new FileOutputStream("shots/info_dialog.png");
+        db.compress(Bitmap.CompressFormat.PNG, 100, fo);
+        fo.close();
+        dlg.dismiss();
+        java.util.List<?> rowsList = (java.util.List<?>) invokeStatic(TrackInfoDialog.class, "collect", app, songs.get(0), "LRCLIB · 已自動匹配");
+        System.out.println("info rows " + rowsList.size());
+
         // real transport calls: the decoder can't run here, so this exercises the error path
         svc.playList(songs, 1);
         idle();
@@ -248,6 +268,16 @@ public class SmokeTest {
         a.onPlayerChanged();
         ctl.pause().stop().destroy();
         System.out.println("OK");
+    }
+
+    static Object invokeStatic(Class<?> c, String name, Object... args) throws Exception {
+        for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterTypes().length == args.length) {
+                m.setAccessible(true);
+                return m.invoke(null, args);
+            }
+        }
+        throw new NoSuchMethodException(name);
     }
 
     static void LyricsView_setTime(MainActivity a, long t) throws Exception {

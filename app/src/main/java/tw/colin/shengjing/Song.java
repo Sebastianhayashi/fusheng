@@ -12,6 +12,8 @@ public final class Song {
     public long albumId = -1;
     public int track;
     public String folderPath = "";
+    /** Seconds since the epoch, 0 = unknown. */
+    public long dateModified;
 
     public Song(long id, Uri uri, String title, String artist, String album, String path, String mime,
                 String fileName, String folder, long durationMs, long dateAdded, long size) {

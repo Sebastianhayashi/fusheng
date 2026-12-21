@@ -506,6 +506,16 @@ public final class MainActivity extends Activity implements PlayerService.UiList
                 pager.setPage(1, true);
             }
         });
+        list.setOnItemLongClickListener(new android.widget.AdapterView.OnItemLongClickListener() {
+            @Override
+            public boolean onItemLongClick(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (svc == null || pos >= items.size()) return false;
+                Object o = items.get(pos);
+                if (o instanceof Song) songMenu(v, (Song) o);
+                else groupMenu(v, (Library.Group) o);
+                return true;
+            }
+        });
         listFrame.addView(list, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout empty = new LinearLayout(this);
         empty.setOrientation(LinearLayout.VERTICAL);
@@ -530,6 +540,69 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         card.addView(listFrame, Ui.lp(-1, 0, 1));
         page.addView(card, Ui.margins(Ui.lp(-1, 0, 1), 0, 0, 0, dp(12)));
         return page;
+    }
+
+    private void songMenu(View anchor, final Song song) {
+        PopupMenu m = new PopupMenu(this, anchor, Gravity.END);
+        Menu menu = m.getMenu();
+        menu.add(0, 1, 0, "歌曲資訊");
+        menu.add(0, 2, 0, "播放這首");
+        if (!song.album.isEmpty()) menu.add(0, 3, 0, "前往專輯");
+        menu.add(0, 4, 0, "前往資料夾");
+        m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem it) {
+                switch (it.getItemId()) {
+                    case 1: TrackInfoDialog.show(MainActivity.this, song); break;
+                    case 2:
+                        svc.playList(new ArrayList<Song>(shown), Math.max(0, shown.indexOf(song)));
+                        pager.setPage(1, true);
+                        break;
+                    case 3: showGroupOf(song, MODE_ALBUM); break;
+                    case 4: showGroupOf(song, MODE_FOLDER); break;
+                }
+                return true;
+            }
+        });
+        m.show();
+    }
+
+    private void groupMenu(View anchor, final Library.Group g) {
+        PopupMenu m = new PopupMenu(this, anchor, Gravity.END);
+        m.getMenu().add(0, 1, 0, "播放全部");
+        m.getMenu().add(0, 2, 0, "隨機播放");
+        m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem it) {
+                if (it.getItemId() == 1) {
+                    svc.setShuffle(false);
+                    svc.playList(g.songs, 0);
+                } else svc.shuffleAll(g.songs);
+                pager.setPage(1, true);
+                return true;
+            }
+        });
+        m.show();
+    }
+
+    /** Switch the library to the album / folder view with the group holding song open. */
+    private void showGroupOf(Song song, int mode) {
+        search.setText("");
+        prefs.edit().putInt(Settings.LIB_MODE, mode).apply();
+        libModes.select(mode, false);
+        openGroup = null;
+        savedPos = -1;
+        refreshLibrary();
+        for (Library.Group g : groups) {
+            if (g.contains(song)) {
+                openGroup = g;
+                break;
+            }
+        }
+        refreshLibrary();
+        int i = shown.indexOf(song);
+        list.setSelection(Math.max(0, i - 2));
+        pager.setPage(0, true);
     }
 
     private void closeGroup() {
@@ -826,6 +899,18 @@ public final class MainActivity extends Activity implements PlayerService.UiList
         info.addView(artist, Ui.margins(Ui.lp(-2, -2), 0, dp(6), 0, 0));
         info.addView(badge, Ui.margins(Ui.lp(-2, -2), 0, dp(8), 0, 0));
         top.addView(info, Ui.margins(Ui.lp(0, -2, 1), dp(14), 0, 0, 0));
+        ImageButton infoBtn = iconButton(R.drawable.ic_info, 40, false);
+        infoBtn.setImageTintList(ColorStateList.valueOf(Ui.TEXT2));
+        View.OnClickListener openInfo = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (svc != null && svc.current() != null) TrackInfoDialog.show(MainActivity.this, svc.current());
+            }
+        };
+        infoBtn.setOnClickListener(openInfo);
+        cover.setOnClickListener(openInfo);
+        info.setOnClickListener(openInfo);
+        top.addView(infoBtn, Ui.margins(Ui.lp(dp(44), dp(44)), dp(4), 0, 0, 0));
         page.addView(top, Ui.lp(-1, -2));
 
         LinearLayout ctl = Ui.card(this);
