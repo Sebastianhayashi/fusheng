@@ -115,6 +115,8 @@ public final class AudioEngine {
     public long positionMs() {
         Worker w = worker;
         if (w == null) return -1;
+        long target = w.seekTargetUs;
+        if (target >= 0) return target / 1000;       // on its way there: don't jump back to the old place meanwhile
         int rate = w.rate;
         if (rate <= 0) return w.startUs / 1000;
         return w.playedFrame() * 1000L / rate;
@@ -155,6 +157,8 @@ public final class AudioEngine {
         final long startUs;
         volatile boolean stop, playing, ended;
         volatile long pendingSeekUs = -1;
+        /** Where a seek is heading, until playback has restarted from there. */
+        volatile long seekTargetUs = -1;
         volatile int rate;
         volatile AudioTrack track;
         volatile Format fmt;
@@ -188,6 +192,7 @@ public final class AudioEngine {
         }
 
         void seek(long us) {
+            seekTargetUs = us;
             pendingSeekUs = us;
             ended = false;
             synchronized (this) {
@@ -449,6 +454,7 @@ public final class AudioEngine {
             baseFrame = rate > 0 ? us * rate / 1000000L : 0;
             ring.reset(baseFrame);
             epoch++;
+            if (flushCodec && pendingSeekUs < 0) seekTargetUs = -1;
         }
 
         private void makeTrack(int ch) {

@@ -29,6 +29,9 @@ public final class Settings {
     public static final String THEME_ACCENT = "theme_accent";   // ARGB, 0 = default purple
     public static final String THEME_GRAPH = "theme_graph";     // ARGB, 0 = same as the main colour
 
+    public static final String NOW_LYRICS = "now_lyrics";       // 播放 page shows the full lyrics instead of the cover
+    public static final String ANALYSIS_TAB = "analysis_tab";   // 0 spectrum, 1 stereo field
+
     private Settings() {}
 
     public static SharedPreferences get(Context c) {

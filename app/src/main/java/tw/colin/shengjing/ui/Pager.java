@@ -71,6 +71,7 @@ public final class Pager extends ViewGroup {
         } else {
             scroller.forceFinished(true);
             scrollTo(target, 0);
+            notifyScroll();
         }
         if (changed && listener != null) listener.onPageChanged(p);
     }

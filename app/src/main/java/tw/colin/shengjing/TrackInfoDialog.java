@@ -6,7 +6,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.graphics.Typeface;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
 import android.os.Handler;
@@ -210,15 +209,14 @@ public final class TrackInfoDialog {
                 last = null;
                 continue;
             }
-            TextView l = Ui.text(a, r.label, 14, Ui.TEXT);
-            l.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            TextView l = Ui.bold(a, r.label, 14, Ui.TEXT);
             TextView v = Ui.text(a, r.value, 14, Ui.TEXT2);
             v.setTextIsSelectable(true);
             v.setLineSpacing(0, 1.15f);
             if (r.link) {
                 v.setAutoLinkMask(Linkify.WEB_URLS);
                 v.setText(r.value);
-                v.setLinkTextColor(Ui.ACCENT);
+                v.setLinkTextColor(Ui.ACCENT_TEXT);
                 v.setMovementMethod(LinkMovementMethod.getInstance());
             }
             col.addView(l, Ui.margins(Ui.lp(-1, -2), 0, Ui.dp(a, 8), 0, 0));
@@ -227,11 +225,13 @@ public final class TrackInfoDialog {
         }
         ScrollView sv = new ScrollView(a);
         sv.addView(col);
-        TextView title = Ui.bold(a, "ⓘ  歌曲資訊", 20, Ui.TEXT);
+        sv.setVerticalScrollBarEnabled(false);
+        TextView title = Ui.bold(a, "歌曲資訊", 20, Ui.TEXT);
         title.setPadding(p, Ui.dp(a, 20), p, Ui.dp(a, 10));
         title.setGravity(Gravity.CENTER_VERTICAL);
+        Ui.leadIcon(title, tw.colin.shengjing.R.drawable.ic_info, Ui.TEXT);
         final String path = s.path != null ? s.path : s.folderPath + "/" + s.fileName;
-        new AlertDialog.Builder(a)
+        Dialogs.tint(new AlertDialog.Builder(a)
                 .setCustomTitle(title)
                 .setView(sv)
                 .setPositiveButton("完成", null)
@@ -243,6 +243,6 @@ public final class TrackInfoDialog {
                         if (Build.VERSION.SDK_INT < 33) Toast.makeText(a, "已複製", Toast.LENGTH_SHORT).show();
                     }
                 })
-                .show();
+                .show());
     }
 }

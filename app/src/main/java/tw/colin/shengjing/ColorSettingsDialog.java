@@ -54,7 +54,7 @@ public final class ColorSettingsDialog {
         col.addView(Ui.text(a, "播放按鈕、目前這句歌詞、選取的分頁和歌曲", 12, Ui.TEXT2), Ui.margins(Ui.lp(-2, -2), 0, Ui.dp(a, 4), 0, 0));
         col.addView(accentGrid, Ui.margins(Ui.lp(-1, -2), 0, Ui.dp(a, 8), 0, 0));
         col.addView(Ui.bold(a, "分析圖表色", 15, Ui.TEXT), Ui.margins(Ui.lp(-2, -2), 0, Ui.dp(a, 16), 0, 0));
-        col.addView(Ui.text(a, "採樣率分析的數值、即時頻譜、時間頻譜圖、相位圖和相關度", 12, Ui.TEXT2), Ui.margins(Ui.lp(-2, -2), 0, Ui.dp(a, 4), 0, 0));
+        col.addView(Ui.text(a, "採樣率數值、頻譜、時間頻譜圖、相位圖和相關度", 12, Ui.TEXT2), Ui.margins(Ui.lp(-2, -2), 0, Ui.dp(a, 4), 0, 0));
         col.addView(graphGrid, Ui.margins(Ui.lp(-1, -2), 0, Ui.dp(a, 8), 0, 0));
 
         final Runnable[] refresh = new Runnable[1];
@@ -70,6 +70,7 @@ public final class ColorSettingsDialog {
         refresh[0].run();
 
         ScrollView sv = new ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
         sv.addView(col);
         TextView title = Ui.bold(a, "顏色設定", 20, Ui.TEXT);
         title.setPadding(p, Ui.dp(a, 20), p, Ui.dp(a, 8));
@@ -90,14 +91,7 @@ public final class ColorSettingsDialog {
                 })
                 .setNegativeButton("取消", null)
                 .show();
-        tintButtons(d);
-    }
-
-    static void tintButtons(AlertDialog d) {
-        int[] ids = {DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL};
-        for (int id : ids) {
-            if (d.getButton(id) != null) d.getButton(id).setTextColor(Ui.ACCENT);
-        }
+        Dialogs.tint(d);
     }
 
     private static void save(Activity a, int accent, int graph) {
@@ -111,7 +105,7 @@ public final class ColorSettingsDialog {
                                  final Runnable refresh) {
         grid.removeAllViews();
         grid.setOrientation(LinearLayout.VERTICAL);
-        int perRow = 6;
+        int perRow = a.getResources().getConfiguration().screenWidthDp >= 360 ? 7 : 5;
         LinearLayout row = null;
         int n = PRESETS.length + 1 + (followOption ? 1 : 0);
         boolean matched = false;
@@ -192,7 +186,7 @@ public final class ColorSettingsDialog {
             dot.setText("✓");
             dot.setTextColor(Ui.onColor(color));
         }
-        l.addView(dot, Ui.lp(Ui.dp(c, 36), Ui.dp(c, 36)));
+        l.addView(dot, Ui.lp(Ui.dp(c, 34), Ui.dp(c, 34)));
         TextView t = Ui.text(c, label, 11, selected ? Ui.TEXT : Ui.TEXT2);
         l.addView(t, Ui.margins(Ui.lp(-2, -2), 0, Ui.dp(c, 4), 0, 0));
         return l;
@@ -231,6 +225,7 @@ public final class ColorSettingsDialog {
         hex.setHint("#8B7CF6");
         hex.setHintTextColor(Ui.TEXT3);
         hex.setSingleLine(true);
+        Dialogs.tint(hex);
         col.addView(hex, Ui.margins(Ui.lp(-1, -2), 0, Ui.dp(a, 8), 0, 0));
         final int[] cur = {start | 0xFF000000};
         final boolean[] fromHex = {false};
@@ -307,7 +302,7 @@ public final class ColorSettingsDialog {
                 })
                 .setNegativeButton("取消", null)
                 .show();
-        tintButtons(d);
+        Dialogs.tint(d);
     }
 
     private static SeekBar bar(Context c, int max, int value) {
@@ -329,9 +324,14 @@ public final class ColorSettingsDialog {
             super(c);
         }
 
+        private void shrink(String s, float room) {
+            float t = p.measureText(s);
+            if (t > room) p.setTextSize(p.getTextSize() * room / t);
+        }
+
         void set(int accent, int graph) {
             this.accent = accent;
-            this.graph = graph;
+            this.graph = Ui.readable(graph);
             invalidate();
         }
 
@@ -364,15 +364,16 @@ public final class ColorSettingsDialog {
             p.setTextSize(Ui.sp(getContext(), 12));
             p.setTextAlign(Paint.Align.CENTER);
             c.drawText("播放", tx + Ui.dp(getContext(), 32), ty + Ui.dp(getContext(), 16.5f), p);
-            p.setColor(accent);
+            p.setColor(Ui.readable(accent));
             p.setTextSize(Ui.sp(getContext(), 14));
             p.setFakeBoldText(true);
             p.setTextAlign(Paint.Align.LEFT);
+            shrink("目前這句歌詞", w * 0.48f - pad - Ui.dp(getContext(), 8));
             c.drawText("目前這句歌詞", pad, h - pad + Ui.dp(getContext(), 2), p);
             p.setFakeBoldText(false);
             // right: a little spectrum and a sample-rate value
             float gx0 = w * 0.48f, gx1 = w - pad, gy0 = pad, gy1 = h - pad - Ui.dp(getContext(), 22);
-            p.setColor(0xFF191724);
+            p.setColor(Ui.CHART);
             c.drawRoundRect(gx0, gy0, gx1, gy1, Ui.dp(getContext(), 8), Ui.dp(getContext(), 8), p);
             path.reset();
             path.moveTo(gx0, gy1);
@@ -390,6 +391,7 @@ public final class ColorSettingsDialog {
             p.setColor(Ui.mix(graph, 0xFFFFFFFF, 0.4f));
             p.setTextSize(Ui.sp(getContext(), 14));
             p.setFakeBoldText(true);
+            shrink("96 kHz · 24 bit", gx1 - gx0);
             c.drawText("96 kHz · 24 bit", gx0, h - pad + Ui.dp(getContext(), 2), p);
             p.setFakeBoldText(false);
         }

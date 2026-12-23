@@ -8,7 +8,8 @@ import android.view.View;
 
 /**
  * Correlation over the song, one thin bar per timeline cell (up = in phase, down = anti-phase, empty =
- * not analysed or silent), with the play position. Tap or drag to jump there.
+ * not analysed or silent), with the play position. Tap, or drag sideways, to jump there;
+ * an up / down drag that starts here scrolls the page as usual.
  */
 public final class CorrStripView extends View {
     public interface OnSeek {
@@ -20,15 +21,19 @@ public final class CorrStripView extends View {
     private float playFraction = -1;
     private int markCell = -1;
     private OnSeek listener;
+    private float downX, downY, scrub = -1;
+    private boolean scrubbing;
+    private final int slop;
 
     public CorrStripView(Context c) {
         super(c);
-        bg.setColor(0xFF191724);
+        bg.setColor(Ui.CHART);
         pos.setColor(0xFFE6E2FF);
         pos.setStrokeWidth(Ui.dp(c, 1.5f));
         up.setColor(Ui.GRAPH);
         down.setColor(Ui.NEG);
         axis.setColor(Ui.GRID);
+        slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
     }
 
     public void setOnSeek(OnSeek l) {
@@ -65,22 +70,46 @@ public final class CorrStripView extends View {
                 c.drawRect(x - 3, 0, x + 3, h, m);
             }
         }
-        if (playFraction >= 0) {
-            float x = playFraction * w;
+        float at = scrub >= 0 ? scrub : playFraction;
+        if (at >= 0) {
+            float x = at * w;
             c.drawLine(x, 0, x, h, pos);
         }
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) {
-            getParent().requestDisallowInterceptTouchEvent(true);
-            return true;
-        }
-        if (a == MotionEvent.ACTION_UP && listener != null && getWidth() > 0) {
-            listener.onSeek(Math.max(0, Math.min(1, e.getX() / getWidth())));
-            performClick();
+        float f = getWidth() <= 0 ? 0 : Math.max(0, Math.min(1, e.getX() / getWidth()));
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downY = e.getY();
+                scrubbing = false;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!scrubbing) {
+                    float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+                    if (dx > slop && dx > dy) {
+                        scrubbing = true;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                }
+                if (scrubbing) {
+                    scrub = f;
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                scrub = -1;
+                playFraction = f;
+                invalidate();
+                if (listener != null) listener.onSeek(f);
+                performClick();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                scrub = -1;
+                invalidate();
+                return true;
         }
         return true;
     }

@@ -104,6 +104,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     private AudioEngine.Format format;
     private AudioFileInfo fileInfo;
     private Bitmap cover;
+    private boolean coverReady;
     private int songGen;
 
     private WholeSongAnalyzer whole;
@@ -129,7 +130,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         NotificationChannel ch = new NotificationChannel(CHANNEL, "播放控制", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
-        session = new MediaSession(this, "ShengJing");
+        session = new MediaSession(this, "player");
         session.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -315,6 +316,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         format = null;
         fileInfo = null;
         cover = null;
+        coverReady = false;
         if (whole != null) whole.cancel();
         whole = null;
         wholeResult = null;
@@ -383,6 +385,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         if (!user && loop == LOOP_ONE) {
             engine.seekTo(0);
             engine.play();
+            updateSession();              // the notification's progress starts over too
             return;
         }
         int n;
@@ -513,6 +516,11 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         return cover;
     }
 
+    /** False for the moment between starting a song and having read its picture (or found that it has none). */
+    public boolean coverReady() {
+        return coverReady;
+    }
+
     private void loadSongDetails(final Song s, final int gen) {
         io.execute(new Runnable() {
             @Override
@@ -526,6 +534,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
                         if (gen != songGen) return;
                         fileInfo = fi;
                         cover = art;
+                        coverReady = true;
                         updateSession();
                         updateNotification();
                         firePlayer();
@@ -871,7 +880,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setContentTitle(s == null ? "聲境" : s.title)
+                .setContentTitle(s == null ? getString(R.string.app_name) : s.title)
                 .setContentText(s == null ? "" : s.subtitle())
                 .setContentIntent(content)
                 .setDeleteIntent(action(ACT_CLOSE, 4))

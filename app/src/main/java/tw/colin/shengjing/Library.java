@@ -107,10 +107,21 @@ public final class Library {
     public static final class Group {
         public final String key;
         public String title = "", subtitle = "";
+        /** Album artist, or the folder's path; shown without the song count. */
+        public String detail = "";
         public final List<Song> songs = new ArrayList<Song>();
 
         Group(String key) {
             this.key = key;
+        }
+
+        /** "12 首 · 48 分鐘" */
+        public String summary() {
+            long ms = 0;
+            for (Song x : songs) ms += Math.max(0, x.durationMs);
+            long min = Math.round(ms / 60000.0);
+            return songs.size() + " 首" + (min <= 0 ? "" : min < 60 ? " · " + min + " 分鐘"
+                    : " · " + min / 60 + " 小時 " + min % 60 + " 分鐘");
         }
 
         public boolean contains(Song s) {
@@ -150,7 +161,8 @@ public final class Library {
                     return col.compare(a.title, b.title);
                 }
             });
-            g.subtitle = albumArtist(g.songs) + " · " + g.songs.size() + " 首";
+            g.detail = albumArtist(g.songs);
+            g.subtitle = g.songs.size() > 1 ? g.detail + " · " + g.songs.size() + " 首" : g.detail;
         }
         Collections.sort(out, new Comparator<Group>() {
             @Override
@@ -203,6 +215,7 @@ public final class Library {
                 }
             });
             String p = g.key.replaceFirst("^/storage/emulated/0/?", "");
+            g.detail = p;
             g.subtitle = g.songs.size() + " 首" + (p.isEmpty() || p.equals(g.title) ? "" : " · " + p);
         }
         Collections.sort(out, new Comparator<Group>() {

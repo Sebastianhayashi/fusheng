@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.text.Layout;
@@ -20,7 +22,7 @@ import tw.colin.floatlyrics.core.Lyrics;
 import tw.colin.floatlyrics.core.WordLyrics;
 
 /**
- * Scrolling synced lyrics: the current line in purple near the upper middle, with romaji and translation
+ * Scrolling synced lyrics: the current line in the main colour near the upper middle, with romaji and translation
  * under each line. With word timing (逐字) the current line fills word by word. Tap a line to jump there;
  * drag to look around (it returns to the current line after a few seconds).
  */
@@ -47,23 +49,28 @@ public final class LyricsView extends View {
     private int current = -1;
     private long time;
     private float scrollY;
-    private boolean manual;
+    private boolean manual, snap = true;
+    private long lastFrame;
+    private float downX, downY;
+    private int claim;                 // this touch: 0 undecided, 1 ours (vertical), -1 the pager's (sideways)
+    private final int slop;
     private long lastTouch;
     private OnLineTap tapListener;
     private final float gap, subGap;
 
     public LyricsView(Context c) {
         super(c);
-        main.setTextSize(Ui.sp(c, 18));
+        main.setTextSize(Ui.sp(c, 21));
         main.setColor(Ui.TEXT2);
-        sub.setTextSize(Ui.sp(c, 14));
+        sub.setTextSize(Ui.sp(c, 15));
         sub.setColor(Ui.TEXT3);
         roma.setTextSize(Ui.sp(c, 12));
         roma.setColor(Ui.TEXT3);
+        slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
         msg.setTextSize(Ui.sp(c, 15));
         msg.setColor(Ui.TEXT2);
         msg.setTextAlign(Paint.Align.CENTER);
-        gap = Ui.dp(c, 18);
+        gap = Ui.dp(c, 22);
         subGap = Ui.dp(c, 4);
         fling = new OverScroller(c);
         gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
@@ -75,16 +82,17 @@ public final class LyricsView extends View {
 
             @Override
             public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                if (claim != 1) return true;
                 manual = true;
                 lastTouch = SystemClock.uptimeMillis();
                 scrollY = clampScroll(scrollY + dy);
-                getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();
                 return true;
             }
 
             @Override
             public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                if (claim != 1) return true;
                 manual = true;
                 lastTouch = SystemClock.uptimeMillis();
                 fling.fling(0, (int) scrollY, 0, (int) -vy, 0, 0, (int) minScroll(), (int) maxScroll());
@@ -118,6 +126,8 @@ public final class LyricsView extends View {
         if (!same) {
             layoutWidth = -1;
             current = -2;
+            snap = true;
+            manual = false;
             if (l == null) scrollY = 0;
         }
         invalidate();
@@ -223,13 +233,31 @@ public final class LyricsView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        layoutWidth = -1;
+        if (w != ow) layoutWidth = -1;
+        snap = true;
         if (lyrics != null) current = lyrics.indexAt(time);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (lyrics == null || lyrics.lines.isEmpty()) return false;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downY = e.getY();
+                claim = 0;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                // Up / down scrolls the lyrics; sideways is left to the pager even when it isn't perfectly level.
+                if (claim == 0) {
+                    float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+                    if (dy > slop && dy > dx) {
+                        claim = 1;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    } else if (dx > slop) claim = -1;
+                }
+                break;
+        }
         return gestures.onTouchEvent(e) || super.onTouchEvent(e);
     }
 
@@ -243,6 +271,7 @@ public final class LyricsView extends View {
         int w = getWidth(), h = getHeight();
         if (lyrics == null || lyrics.lines.isEmpty()) {
             if (!message.isEmpty()) c.drawText(message, w / 2f, h * 0.42f, msg);
+            lastFrame = 0;
             return;
         }
         build();
@@ -258,21 +287,32 @@ public final class LyricsView extends View {
         if (!manual) {
             float t = targetScroll();
             float d = t - scrollY;
-            if (Math.abs(d) > 0.5f) {
-                scrollY += Math.abs(d) > h * 2 ? d : d * 0.16f;
+            if (snap || Math.abs(d) <= 0.5f) {
+                scrollY = t;
+                snap = false;
+            } else {
+                // same speed on 60 and 120 Hz screens
+                long dt = lastFrame == 0 ? 16 : Math.max(1, Math.min(48, now - lastFrame));
+                scrollY += Math.abs(d) > h * 2 ? d : d * (1 - (float) Math.exp(-dt / 95.0));
                 animating = true;
-            } else scrollY = t;
+            }
         } else if (!animating) {
             postInvalidateDelayed(MANUAL_MS);
         }
 
+        lastFrame = animating ? now : 0;
+
         int px = getPaddingLeft();
+        int layer = c.saveLayer(0, 0, w, h, null);
         c.save();
         c.translate(px, -scrollY);
         for (int i = 0; i < lay.length; i++) {
             float y = top[i];
             if (y + height[i] < scrollY - 10 || y > scrollY + h + 10) continue;
             boolean cur = i == current;
+            // lines further from the current one step back, unless someone is reading through them
+            float a = cur || manual || current < 0 ? 1f : Math.max(0.42f, 1.02f - 0.17f * Math.abs(i - current));
+            int alpha = Math.round(255 * a);
             Lyrics.Line line = lyrics.lines.get(i);
             c.save();
             c.translate(0, y);
@@ -280,9 +320,9 @@ public final class LyricsView extends View {
             if (cur) c.scale(1.06f, 1.06f, layoutWidth / 2f, lay[i].getHeight() / 2f);
             float frac = cur && words ? WordLyrics.fraction(line, time) : -1f;
             if (cur && frac >= 0) {
-                drawFilled(c, lay[i], frac);
+                drawFilled(c, lay[i], main, frac);
             } else {
-                main.setColor(cur ? Ui.ACCENT : (i < current ? 0xFF8C88A0 : Ui.TEXT2));
+                main.setColor(cur ? Ui.ACCENT_TEXT : Ui.alpha(Ui.TEXT2, alpha));
                 main.setFakeBoldText(cur);
                 lay[i].draw(c);
                 main.setFakeBoldText(false);
@@ -292,7 +332,7 @@ public final class LyricsView extends View {
             if (layRoma[i] != null) {
                 c.save();
                 c.translate(0, yy + subGap);
-                roma.setColor(cur ? Ui.ACCENT_PALE : Ui.TEXT3);
+                roma.setColor(cur ? Ui.ACCENT_PALE : Ui.alpha(Ui.TEXT3, alpha));
                 layRoma[i].draw(c);
                 c.restore();
                 yy += subGap + layRoma[i].getHeight();
@@ -300,7 +340,7 @@ public final class LyricsView extends View {
             if (layTrans[i] != null) {
                 c.save();
                 c.translate(0, yy + subGap);
-                sub.setColor(cur ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.6f) : Ui.TEXT3);
+                sub.setColor(cur ? Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.6f) : Ui.alpha(Ui.TEXT3, alpha));
                 layTrans[i].draw(c);
                 c.restore();
             }
@@ -308,25 +348,27 @@ public final class LyricsView extends View {
         }
         c.restore();
 
-        // soft fade at the top and bottom edges
-        float f = Ui.dp(getContext(), 28);
-        fade.setShader(new LinearGradient(0, 0, 0, f, Ui.PANEL, 0x001C1A26, Shader.TileMode.CLAMP));
+        // soft fade at the top and bottom edges, whatever is behind
+        float f = Ui.dp(getContext(), 36);
+        fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        fade.setShader(new LinearGradient(0, 0, 0, f, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, f, fade);
-        fade.setShader(new LinearGradient(0, h - f, 0, h, 0x001C1A26, Ui.PANEL, Shader.TileMode.CLAMP));
+        fade.setShader(new LinearGradient(0, h - f, 0, h, 0xFF000000, 0x00000000, Shader.TileMode.CLAMP));
         c.drawRect(0, h - f, w, h, fade);
+        c.restoreToCount(layer);
 
         if (animating || (current >= 0 && words && current < lyrics.lines.size() && lyrics.lines.get(current).wt != null))
             postInvalidateOnAnimation();
     }
 
-    /** Draws a layout with the first frac of its characters in purple and the rest in white. */
-    private void drawFilled(Canvas c, StaticLayout l, float frac) {
+    /** Draws a layout with the first frac of its characters in the main colour and the rest in white. */
+    static void drawFilled(Canvas c, StaticLayout l, TextPaint main, float frac) {
         main.setFakeBoldText(true);
         main.setColor(Ui.TEXT);
         l.draw(c);
         CharSequence text = l.getText();
         float pos = frac * text.length();
-        main.setColor(Ui.ACCENT);
+        main.setColor(Ui.ACCENT_TEXT);
         for (int ln = 0; ln < l.getLineCount(); ln++) {
             int s = l.getLineStart(ln), e = l.getLineEnd(ln);
             if (pos <= s) break;

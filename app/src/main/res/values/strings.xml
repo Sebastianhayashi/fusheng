@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">聲境</string>
+    <!-- App 名稱只寫在這裡：桌面圖示、通知、關於都讀這一行 -->
+    <string name="app_name">浮聲</string>
 </resources>

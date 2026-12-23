@@ -26,14 +26,14 @@ public final class SpectrogramView extends View {
         label.setColor(Ui.TEXT2);
         label.setTextSize(Ui.sp(c, 11));
         grid.setColor(0x40FFFFFF);
-        bg.setColor(0xFF191724);
+        bg.setColor(Ui.CHART);
         for (int i = 0; i < 256; i++) palette[i] = colour(i / 255f);
     }
 
     /** Dark background → deep shade → the analysis colour → its pale tint → near white. */
     private static int colour(float t) {
         int g = Ui.GRAPH;
-        int[] c = {0xFF191724, Ui.mix(g, 0xFF191724, 0.72f), Ui.mix(g, 0xFF000000, 0.1f), Ui.mix(g, 0xFFFFFFFF, 0.35f), 0xFFF4F2FF};
+        int[] c = {Ui.CHART, Ui.mix(g, Ui.CHART, 0.72f), Ui.mix(g, 0xFF000000, 0.1f), Ui.mix(g, 0xFFFFFFFF, 0.35f), 0xFFF4F2FF};
         float[] at = {0, 0.35f, 0.65f, 0.85f, 1};
         for (int i = 1; i < at.length; i++) {
             if (t <= at[i]) return Ui.mix(c[i - 1], c[i], (t - at[i - 1]) / (at[i] - at[i - 1]));

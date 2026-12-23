@@ -2,24 +2,32 @@ package tw.colin.shengjing.ui;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Colours of the desktop app's dark purple theme, and small view-building helpers. */
+/** Colours of the dark theme (after the desktop player), and small view-building helpers. */
 public final class Ui {
     public static final int BG = 0xFF14121B;
     public static final int PANEL = 0xFF1C1A26;
     public static final int CARD = 0xFF242130;
     public static final int CARD_HI = 0xFF2B2740;
     public static final int BORDER = 0xFF2E2A3C;
+    /** Bottom navigation, and the one raised surface that charts sit on. */
+    public static final int NAV = 0xFF191721;
+    public static final int CHART = 0xFF1A1823;
     /** Default main colour (the desktop app's purple). */
     public static final int DEFAULT_ACCENT = 0xFF8B7CF6;
     // Main colour and its shades: set by applyTheme from the user's choice.
@@ -28,6 +36,8 @@ public final class Ui {
     public static int ACCENT_SOFT = 0x338B7CF6;
     public static int ACCENT_LIGHT = 0xFFD9D3FF;    // highlighted text on dark
     public static int ACCENT_PALE = 0xFFB9B0F0;     // badge / current romaji
+    /** The main colour for text and thin icons: lightened when the chosen colour is too dark to read on the background. */
+    public static int ACCENT_TEXT = DEFAULT_ACCENT;
     // Analysis colour (spectrum, spectrogram, phase graph, correlation, sample-rate values)
     public static int GRAPH = DEFAULT_ACCENT;
     public static int GRAPH_LIGHT = 0xFFB3A8FF;
@@ -65,11 +75,29 @@ public final class Ui {
         ACCENT_SOFT = alpha(accent, 0x33);
         ACCENT_LIGHT = mix(accent, 0xFFFFFFFF, 0.7f);
         ACCENT_PALE = mix(accent, 0xFFFFFFFF, 0.45f);
+        ACCENT_TEXT = readable(accent);
         SEL_BG = mix(accent, PANEL, 0.82f);
         SEL_BORDER = mix(accent, PANEL, 0.5f);
-        GRAPH = graph;
-        GRAPH_LIGHT = mix(graph, 0xFFFFFFFF, 0.4f);
+        GRAPH = readable(graph);
+        GRAPH_LIGHT = mix(GRAPH, 0xFFFFFFFF, 0.4f);
         GRAPH_DIM = mix(graph, 0xFF000000, 0.32f);
+    }
+
+    /** Relative luminance, 0..1 (WCAG). */
+    public static double luminance(int c) {
+        double[] v = {((c >> 16) & 0xFF) / 255.0, ((c >> 8) & 0xFF) / 255.0, (c & 0xFF) / 255.0};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    /** c, mixed toward white only as far as it takes to stand out (4 : 1) from the dark background. */
+    public static int readable(int c) {
+        double bg = luminance(BG) + 0.05;
+        for (int i = 0; i <= 20; i++) {
+            int m = mix(c, 0xFFFFFFFF, i / 20f);
+            if ((luminance(m) + 0.05) / bg >= 4) return m;
+        }
+        return 0xFFFFFFFF;
     }
 
     /** Text that reads on top of a filled colour: dark on light colours, white otherwise. */
@@ -118,14 +146,73 @@ public final class Ui {
         return t;
     }
 
-    /** A rounded panel like the desktop app's cards. */
-    public static LinearLayout card(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(PANEL, dp(c, 14), BORDER, 1));
-        int p = dp(c, 14);
-        l.setPadding(p, p, p, p);
-        return l;
+    /** Icon-only button with a round ripple; desc is what screen readers say. */
+    public static ImageButton iconButton(Context c, int res, String desc, int color) {
+        ImageButton b = new ImageButton(c);
+        b.setImageResource(res);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setImageTintList(ColorStateList.valueOf(color));
+        b.setContentDescription(desc);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, null));
+        return b;
+    }
+
+    public static ImageView icon(Context c, int res, int color) {
+        ImageView v = new ImageView(c);
+        v.setImageResource(res);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setImageTintList(ColorStateList.valueOf(color));
+        return v;
+    }
+
+    /** Rounded text button. Filled = the main action (main colour); otherwise a quiet dark one. */
+    public static TextView button(Context c, String s, boolean filled) {
+        TextView t = text(c, s, 14, filled ? onColor(ACCENT) : TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setMinHeight(dp(c, 42));
+        t.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
+        t.setBackground(ripple(round(filled ? ACCENT : CARD_HI, dp(c, 21)), dp(c, 21)));
+        return t;
+    }
+
+    /** Shrinks the text a little rather than cutting it off when the space is tight. */
+    public static void fit(TextView t, int minSp, int maxSp) {
+        t.setSingleLine(false);
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1, TypedValue.COMPLEX_UNIT_SP);
+    }
+
+    /** Puts an icon before a button's text. */
+    public static void leadIcon(TextView t, int res, int color) {
+        Drawable d = t.getContext().getDrawable(res).mutate();
+        int s = dp(t.getContext(), 19);
+        d.setBounds(0, 0, s, s);
+        d.setTint(color);
+        t.setCompoundDrawables(d, null, null, null);
+        t.setCompoundDrawablePadding(dp(t.getContext(), 7));
+    }
+
+    /** Full-width touch feedback for list rows. */
+    public static Drawable rowRipple() {
+        return new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, new android.graphics.drawable.ColorDrawable(0xFFFFFFFF));
+    }
+
+    public static void roundCorners(View v, final float radiusPx) {
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline o) {
+                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
+            }
+        });
+        v.setClipToOutline(true);
+    }
+
+    /** Sets text only when it changed, so 30-times-a-second updates don't re-layout the page. */
+    public static void setText(TextView t, CharSequence s) {
+        if (!TextUtils.equals(t.getText(), s)) t.setText(s);
     }
 
     public static LinearLayout row(Context c) {
@@ -154,16 +241,16 @@ public final class Ui {
         return v;
     }
 
-    /** "Title ........ hint" header row of a card. */
-    public static LinearLayout header(Context c, String title, TextView hint) {
+    /** Section heading with something small (a hint or a switch) at the right end. */
+    public static LinearLayout header(Context c, String title, View right) {
         LinearLayout r = row(c);
         TextView t = bold(c, title, 16, TEXT);
         r.addView(t, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (hint != null) r.addView(hint);
+        if (right != null) r.addView(right);
         return r;
     }
 
-    /** Small dark cell with a label over a value, like 原始採樣率 / 96 kHz. */
+    /** A number under its label, no box around it: 採樣率 / 96 kHz. */
     public static final class Stat {
         public final LinearLayout view;
         public final TextView label, value;
@@ -171,22 +258,24 @@ public final class Ui {
         public Stat(Context c, String label) {
             view = new LinearLayout(c);
             view.setOrientation(LinearLayout.VERTICAL);
-            view.setBackground(round(CARD, dp(c, 10)));
-            int p = dp(c, 9);
-            view.setPadding(p, p, p, p);
-            this.label = text(c, label, 11, TEXT2);
-            this.value = bold(c, "—", 15, TEXT);
+            this.label = text(c, label, 12, TEXT2);
+            this.label.setSingleLine(true);
+            this.label.setEllipsize(TextUtils.TruncateAt.END);
+            this.value = bold(c, "—", 19, GRAPH_LIGHT);
+            this.value.setMaxLines(1);
+            this.value.setAutoSizeTextTypeUniformWithConfiguration(11, 19, 1, TypedValue.COMPLEX_UNIT_SP);
             view.addView(this.label);
-            view.addView(this.value, margins(lp(-2, -2), 0, dp(c, 6), 0, 0));
+            view.addView(this.value, margins(lp(-1, Math.round(sp(c, 26))), 0, dp(c, 3), 0, 0));
         }
     }
 
-    /** Row of equally wide stat cells. */
+    /** Row of equally wide numbers. */
     public static LinearLayout statRow(Context c, Stat... cells) {
         LinearLayout r = row(c);
+        r.setGravity(Gravity.TOP);
         for (int i = 0; i < cells.length; i++) {
-            LinearLayout.LayoutParams p = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            if (i > 0) p.leftMargin = dp(c, 6);
+            LinearLayout.LayoutParams p = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (i > 0) p.leftMargin = dp(c, 12);
             r.addView(cells[i].view, p);
         }
         return r;

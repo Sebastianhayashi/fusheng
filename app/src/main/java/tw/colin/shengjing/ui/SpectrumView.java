@@ -25,7 +25,7 @@ public final class SpectrumView extends View {
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeWidth(Ui.dp(c, 1.2f));
         line.setColor(Ui.GRAPH_LIGHT);
-        bg.setColor(0xFF191724);
+        bg.setColor(Ui.CHART);
     }
 
     public void setData(float[] db, int rate) {

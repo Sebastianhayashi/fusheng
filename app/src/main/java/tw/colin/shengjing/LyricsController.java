@@ -98,6 +98,10 @@ public final class LyricsController {
         return status;
     }
 
+    public boolean translating() {
+        return translating;
+    }
+
     public String statusMessage() {
         return statusMsg;
     }

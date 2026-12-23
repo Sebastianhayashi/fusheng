@@ -37,7 +37,7 @@ public final class GoniometerView extends View {
         label.setTextSize(Ui.sp(c, 12));
         label.setTextAlign(Paint.Align.CENTER);
         dot.setColor(Ui.GRAPH);
-        bg.setColor(0xFF191724);
+        bg.setColor(Ui.CHART);
     }
 
     public void setOptions(boolean normalise, float zoom) {

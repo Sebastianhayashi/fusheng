@@ -7,9 +7,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PKG=tw.colin.shengjing
-VERSION_CODE=${VERSION_CODE:-4}
-VERSION_NAME=${VERSION_NAME:-1.0.3}
+PKG=tw.colin.shengjing          # never change: it is what lets a new version install over the old one
+APK_NAME=${APK_NAME:-FuSheng}      # file name only; the name people see is app_name in res/values/strings.xml
+VERSION_CODE=${VERSION_CODE:-5}
+VERSION_NAME=${VERSION_NAME:-1.1.0}
 MIN_SDK=26
 TARGET_SDK=35
 
@@ -58,8 +59,8 @@ zipalign -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 echo "[6/7] sign"
 apksigner sign --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --ks-key-alias "$KEY_ALIAS" \
-    --out "$OUT/ShengJing-$VERSION_NAME.apk" "$OUT/aligned.apk"
-apksigner verify "$OUT/ShengJing-$VERSION_NAME.apk"
+    --out "$OUT/$APK_NAME-$VERSION_NAME.apk" "$OUT/aligned.apk"
+apksigner verify "$OUT/$APK_NAME-$VERSION_NAME.apk"
 
 echo "[7/7] JVM tests"
 mkdir -p "$OUT/test"
@@ -69,4 +70,4 @@ javac --release 11 -nowarn -encoding UTF-8 -cp "$ANDROID_JAR" -d "$OUT/test" \
     tools/jvmtest/tw/colin/floatlyrics/core/CoreTest.java tools/jvmtest/tw/colin/shengjing/PlayerCoreTest.java 2>&1 | grep -v '^Picked up' || true
 java -cp "$OUT/test:$ANDROID_JAR" tw.colin.floatlyrics.core.CoreTest "$SRC/assets/s2tw.txt" 2>&1 | grep -v '^Picked up'
 java -cp "$OUT/test:$ANDROID_JAR" tw.colin.shengjing.PlayerCoreTest 2>&1 | grep -v '^Picked up'
-echo "OK -> $OUT/ShengJing-$VERSION_NAME.apk"
+echo "OK -> $OUT/$APK_NAME-$VERSION_NAME.apk"
