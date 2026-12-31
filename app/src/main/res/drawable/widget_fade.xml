@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From the cover into the solid colour under it. WidgetColors.FADE holds the same steps. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="100dp" android:height="100dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:pathData="M0,0h100v100h-100z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="100">
+                <item android:offset="0.00" android:color="#00FFFFFF" />
+                <item android:offset="0.34" android:color="#00FFFFFF" />
+                <item android:offset="0.46" android:color="#12FFFFFF" />
+                <item android:offset="0.58" android:color="#38FFFFFF" />
+                <item android:offset="0.70" android:color="#6BFFFFFF" />
+                <item android:offset="0.80" android:color="#9EFFFFFF" />
+                <item android:offset="0.90" android:color="#D9FFFFFF" />
+                <item android:offset="0.97" android:color="#FBFFFFFF" />
+                <item android:offset="1.00" android:color="#FFFFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

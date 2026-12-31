@@ -420,8 +420,12 @@ final class LibraryPage extends LinearLayout {
         else if (o instanceof Library.Group) s = ((Library.Group) o).title;
         else if (o instanceof Song && !inGroup()) {
             int sort = host.prefs.getInt(Settings.SORT, Library.SORT_TITLE);
-            s = sort == Library.SORT_ARTIST ? ((Song) o).artist : sort == Library.SORT_TITLE ? ((Song) o).title : "";
+            Song x = (Song) o;
+            if (sort == Library.SORT_FILE) return NaturalOrder.mark(x.fileName);
+            if (sort == Library.SORT_ALBUM) return NaturalOrder.mark(x.album);
+            s = sort == Library.SORT_ARTIST ? x.artist : sort == Library.SORT_TITLE ? x.title : "";
         }
+        if (o instanceof Library.Group[]) return NaturalOrder.mark(s);
         s = s.trim();
         return s.isEmpty() ? "" : new String(Character.toChars(s.codePointAt(0))).toUpperCase(Locale.ROOT);
     }
@@ -465,8 +469,8 @@ final class LibraryPage extends LinearLayout {
         s.show();
     }
 
-    private static final int[] SORTS = {Library.SORT_TITLE, Library.SORT_ARTIST, Library.SORT_ADDED};
-    private static final String[] SORT_NAMES = {"依歌名", "依歌手", "依加入時間"};
+    private static final int[] SORTS = {Library.SORT_TITLE, Library.SORT_ARTIST, Library.SORT_ALBUM, Library.SORT_FILE, Library.SORT_ADDED};
+    private static final String[] SORT_NAMES = {"依歌名", "依歌手", "依專輯順序", "依檔案名稱", "依加入時間"};
 
     private String sortName() {
         int cur = host.prefs.getInt(Settings.SORT, Library.SORT_TITLE);
@@ -728,7 +732,13 @@ final class LibraryPage extends LinearLayout {
         h.title.setText(s.title);
         h.title.setTextColor(on ? Ui.ACCENT_TEXT : Ui.TEXT);
         String time = s.durationMs > 0 ? Ui.time(s.durationMs) : "";
-        h.sub.setText(s.artist.isEmpty() ? time : time.isEmpty() ? s.artist : s.artist + " · " + time);
+        String sub = s.artist.isEmpty() ? time : time.isEmpty() ? s.artist : s.artist + " · " + time;
+        if (!searching() && modes.selected() == MODE_ALL) {           // show what the list is sorted by
+            int sort = host.prefs.getInt(Settings.SORT, Library.SORT_TITLE);
+            if (sort == Library.SORT_FILE && !s.fileName.isEmpty()) sub = s.fileName;
+            else if (sort == Library.SORT_ALBUM && !s.album.isEmpty()) sub = s.artist.isEmpty() ? s.album : s.album + " · " + s.artist;
+        }
+        h.sub.setText(sub);
         return v;
     }
 

@@ -54,6 +54,8 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     public static final String ACT_NEXT = "tw.colin.shengjing.NEXT";
     public static final String ACT_PREV = "tw.colin.shengjing.PREV";
     public static final String ACT_CLOSE = "tw.colin.shengjing.CLOSE";
+    /** Set when the intent came through startForegroundService: the notification has to be up right away. */
+    static final String EXTRA_FOREGROUND = "foreground";
     private static final String CHANNEL = "playback";
     private static final int NOTIF_ID = 1;
 
@@ -105,7 +107,12 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     private AudioFileInfo fileInfo;
     private Bitmap cover;
     private boolean coverReady;
-    private int songGen;
+    private volatile int songGen;
+    /** The home screen widget's view of the current song; null until its cover has been read. */
+    private WidgetState widget, widgetShown;
+    private boolean widgetShownPlaying;
+    /** A tap on the widget that waits for the library to be read. */
+    private String waiting;
 
     private WholeSongAnalyzer whole;
     private WholeSongAnalyzer.Result wholeResult;
@@ -170,6 +177,10 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
+        if (intent != null && intent.getBooleanExtra(EXTRA_FOREGROUND, false)) {
+            fromWidget(a);
+            return START_NOT_STICKY;
+        }
         if (ACT_TOGGLE.equals(a)) toggle();
         else if (ACT_NEXT.equals(a)) next(true);
         else if (ACT_PREV.equals(a)) prev();
@@ -179,6 +190,41 @@ public final class PlayerService extends Service implements AudioEngine.Listener
             nm.cancel(NOTIF_ID);
         }
         return START_NOT_STICKY;
+    }
+
+    /** The widget's buttons. The app may not have been running: then the last song is brought back first. */
+    private void fromWidget(String a) {
+        enterForeground();                       // Android wants this within seconds, whatever happens next
+        waiting = a;
+        if (current == null && !(libraryLoaded && !library.isEmpty())) {
+            loadLibrary(libraryLoaded);
+            if (libraryLoading) return;          // goes on in loadLibrary
+        }
+        runWaiting();
+    }
+
+    private void runWaiting() {
+        String a = waiting;
+        waiting = null;
+        if (a == null) return;
+        if (current == null && library.isEmpty()) {
+            Toast.makeText(this, Library.canRead(this) ? "手機裡沒有找到音樂檔" : "請先打開" + getString(R.string.app_name) + "，允許讀取音樂",
+                    Toast.LENGTH_LONG).show();
+            stopForegroundCompat(true);
+            nm.cancel(NOTIF_ID);
+            if (listeners.isEmpty()) stopSelf();
+            return;
+        }
+        if (ACT_TOGGLE.equals(a) || queue.isEmpty()) toggle();
+        else if (ACT_NEXT.equals(a)) next(true);
+        else if (ACT_PREV.equals(a)) {
+            prev();
+            if (!wantPlaying) play();            // back to the start of a paused song: nobody would notice that on the widget
+        }
+        if (!wantPlaying) {
+            stopForegroundCompat(false);
+            updateNotification();
+        }
     }
 
     @Override
@@ -194,6 +240,8 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     @Override
     public void onDestroy() {
         saveState();
+        wantPlaying = false;
+        pushWidget();
         main.removeCallbacksAndMessages(null);
         if (whole != null) whole.cancel();
         analyzer.shutdown();
@@ -261,6 +309,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
                         library = list;
                         if (current == null) restoreState();
                         fireLibrary();
+                        runWaiting();
                     }
                 });
             }
@@ -317,6 +366,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         fileInfo = null;
         cover = null;
         coverReady = false;
+        widget = null;
         if (whole != null) whole.cancel();
         whole = null;
         wholeResult = null;
@@ -324,11 +374,14 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         wholeError = null;
         wholeSongId = s.id;
         analyzer.reset(new CorrTimeline(s.durationMs));
-        engine.open(s.uri, posMs, play && requestFocus());
+        // the notification first: from Android 15 on only a foreground service or the app on screen gets the audio focus
         if (play) {
-            registerNoisy();
             goForeground();
+            wantPlaying = requestFocus();
         }
+        engine.open(s.uri, posMs, wantPlaying);
+        if (wantPlaying) registerNoisy();
+        else if (play) stopForegroundCompat(false);
         lyrics.load(s);
         loadSongDetails(s, songGen);
         updateSession();
@@ -356,25 +409,36 @@ public final class PlayerService extends Service implements AudioEngine.Listener
             if (!library.isEmpty()) playList(library, 0);
             return;
         }
-        if (!requestFocus()) return;
+        boolean before = wantPlaying;
         wantPlaying = true;
+        goForeground();                          // before asking for the focus, see start()
+        if (!requestFocus()) {
+            wantPlaying = before;
+            if (!before) stopForegroundCompat(false);
+            updateNotification();
+            return;
+        }
         if (!engine.isOpen()) engine.open(current.uri, prefs.getLong(Settings.LAST_POS, 0), true);
         else engine.play();
         registerNoisy();
-        goForeground();
         updateSession();
         updateNotification();
         firePlayer();
     }
 
     public void pause() {
+        pause(false);
+    }
+
+    /** hold: only for a moment (a call, a spoken direction), so stay in the foreground to be allowed to go on after it. */
+    private void pause(boolean hold) {
         wantPlaying = false;
         resumeOnFocus = false;
         engine.pause();
         unregisterNoisy();
         saveState();
         updateSession();
-        stopForegroundCompat(false);
+        if (!hold) stopForegroundCompat(false);
         updateNotification();
         firePlayer();
     }
@@ -525,9 +589,12 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         io.execute(new Runnable() {
             @Override
             public void run() {
+                if (gen != songGen) return;                 // skipped on meanwhile
                 AudioFileInfo info = readInfo(s);
                 final AudioFileInfo fi = info;
-                final Bitmap art = readCover(s);
+                final Bitmap art = readCover(PlayerService.this, s);
+                final WidgetState ws = WidgetState.of(s, art);
+                if (gen == songGen) ws.save(PlayerService.this);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -535,6 +602,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
                         fileInfo = fi;
                         cover = art;
                         coverReady = true;
+                        widget = ws;
                         updateSession();
                         updateNotification();
                         firePlayer();
@@ -602,10 +670,10 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         return info;
     }
 
-    private Bitmap readCover(Song s) {
+    static Bitmap readCover(Context ctx, Song s) {
         MediaMetadataRetriever r = new MediaMetadataRetriever();
         try {
-            r.setDataSource(this, s.uri);
+            r.setDataSource(ctx, s.uri);
             byte[] pic = r.getEmbeddedPicture();
             if (pic != null) {
                 BitmapFactory.Options o = new BitmapFactory.Options();
@@ -627,7 +695,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
         }
         if (Build.VERSION.SDK_INT >= 29) {
             try {
-                return getContentResolver().loadThumbnail(s.uri, new Size(640, 640), null);
+                return ctx.getContentResolver().loadThumbnail(s.uri, new Size(640, 640), null);
             } catch (Exception ignored) {
             }
         }
@@ -807,7 +875,7 @@ public final class PlayerService extends Service implements AudioEngine.Listener
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                 if (wantPlaying) {
-                    pause();
+                    pause(true);
                     resumeOnFocus = true;
                 }
                 break;
@@ -848,9 +916,30 @@ public final class PlayerService extends Service implements AudioEngine.Listener
 
     // ------------------------------------------------------------------ session / notification
 
+    WidgetState widgetState() {
+        return widget != null ? widget : widgetShown;
+    }
+
+    /** Brings the home screen widget up to date; nothing happens when it already shows this. */
+    private void pushWidget() {
+        WidgetState st = widgetState();
+        if (st == null || (widget == null && wantPlaying)) return;       // a new song: wait for its cover, it takes a moment
+        if (st == widgetShown && wantPlaying == widgetShownPlaying) return;
+        widgetShown = st;
+        widgetShownPlaying = wantPlaying;
+        PlayerWidget.push(this, st, wantPlaying);
+    }
+
+    /** The app's main colour changed: a widget without a cover uses it. */
+    void repaintWidget() {
+        WidgetState st = widgetState();
+        PlayerWidget.push(this, st != null ? st : WidgetState.load(this), wantPlaying);
+    }
+
     private void updateSession() {
         Song s = current;
         if (s == null) return;
+        pushWidget();
         MediaMetadata.Builder mb = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, s.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, s.artist)
@@ -874,14 +963,14 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     }
 
     private Notification buildNotification() {
-        Song s = current;
+        final Song s = current;
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent content = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setContentTitle(s == null ? getString(R.string.app_name) : s.title)
-                .setContentText(s == null ? "" : s.subtitle())
+                .setContentText(s == null ? "正在接上剛才的歌…" : s.subtitle())
                 .setContentIntent(content)
                 .setDeleteIntent(action(ACT_CLOSE, 4))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -920,7 +1009,10 @@ public final class PlayerService extends Service implements AudioEngine.Listener
     }
 
     private void goForeground() {
-        if (current == null) return;
+        if (current != null) enterForeground();
+    }
+
+    private void enterForeground() {
         Notification n = buildNotification();
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);

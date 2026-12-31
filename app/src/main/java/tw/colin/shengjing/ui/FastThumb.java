@@ -90,7 +90,10 @@ public final class FastThumb extends View {
             float cy = Math.max(rad, t + thumbH() / 2);
             c.drawCircle(cx, cy, rad, p);
             text.setColor(Ui.onColor(Ui.ACCENT));
+            float full = text.getTextSize(), wide = text.measureText(label);
+            if (wide > rad * 1.5f) text.setTextSize(full * rad * 1.5f / wide);        // numbers with several digits
             c.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2, text);
+            text.setTextSize(full);
         }
     }
 

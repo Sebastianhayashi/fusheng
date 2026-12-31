@@ -7,4 +7,6 @@
      android_custom_package=tw.colin.shengjing
 3. pom.xml 裡兩個 systemPath 改成你的路徑後執行 mvn test。
    ScreensTest 把每一頁和主要狀態畫到 shots/（一般、別的主題色、很暗的主題色、小螢幕＋大字、橫式）；
+   WidgetLookTest 畫桌面小工具（各種尺寸、封面、長歌名）；WidgetTest 檢查它跟著播放器變、App 沒開時的按鍵、圖片大小上限；
+   SortTest 檢查依檔案名稱和依專輯順序；
    TouchTest 檢查滑頁、歌詞、時間條、返回鍵、選單有沒有照預期反應。

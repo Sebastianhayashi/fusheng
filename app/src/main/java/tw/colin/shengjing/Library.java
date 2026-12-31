@@ -17,12 +17,25 @@ import java.util.Locale;
 
 /** Reads the device's music from MediaStore. */
 public final class Library {
-    public static final int SORT_TITLE = 0, SORT_ARTIST = 1, SORT_ADDED = 2, SORT_FOLDER = 3;
+    public static final int SORT_TITLE = 0, SORT_ARTIST = 1, SORT_ADDED = 2, SORT_FOLDER = 3, SORT_ALBUM = 4, SORT_FILE = 5;
 
     private Library() {}
 
     @SuppressWarnings("deprecation")
     public static List<Song> scan(Context ctx) {
+        // Music, plus untagged long audio that isn't a ringtone / alarm / notification sound
+        return query(ctx, MediaStore.Audio.Media.IS_MUSIC + " != 0 OR (" + MediaStore.Audio.Media.DURATION + " >= 30000 AND "
+                + MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND " + MediaStore.Audio.Media.IS_ALARM + " = 0 AND "
+                + MediaStore.Audio.Media.IS_NOTIFICATION + " = 0)");
+    }
+
+    /** One song by its MediaStore id, or null when it's gone. */
+    static Song byId(Context ctx, long id) {
+        List<Song> l = query(ctx, MediaStore.Audio.Media._ID + " = " + id);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    private static List<Song> query(Context ctx, String sel) {
         List<Song> out = new ArrayList<Song>();
         Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
         String[] cols = {
@@ -34,10 +47,6 @@ public final class Library {
                 Build.VERSION.SDK_INT >= 29 ? MediaStore.Audio.Media.RELATIVE_PATH : MediaStore.Audio.Media.DATA,
                 MediaStore.Audio.Media.DATE_MODIFIED,
         };
-        // Music, plus untagged long audio that isn't a ringtone / alarm / notification sound
-        String sel = MediaStore.Audio.Media.IS_MUSIC + " != 0 OR (" + MediaStore.Audio.Media.DURATION + " >= 30000 AND "
-                + MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND " + MediaStore.Audio.Media.IS_ALARM + " = 0 AND "
-                + MediaStore.Audio.Media.IS_NOTIFICATION + " = 0)";
         Cursor c = null;
         try {
             c = ctx.getContentResolver().query(base, cols, sel, null, null);
@@ -76,6 +85,12 @@ public final class Library {
     }
 
     public static void sort(List<Song> list, final int mode) {
+        if (mode == SORT_ALBUM) {                     // the same order as the albums page, opened album by album
+            List<Group> albums = byAlbum(list);
+            list.clear();
+            for (Group g : albums) list.addAll(g.songs);
+            return;
+        }
         final Collator col = Collator.getInstance(Locale.TRADITIONAL_CHINESE);
         col.setStrength(Collator.PRIMARY);
         Collections.sort(list, new Comparator<Song>() {
@@ -89,6 +104,10 @@ public final class Library {
                         break;
                     case SORT_ADDED:
                         r = Long.compare(b.dateAdded, a.dateAdded);
+                        break;
+                    case SORT_FILE:
+                        r = NaturalOrder.files(col, a.fileName, b.fileName);
+                        if (r == 0) r = a.path == null || b.path == null ? 0 : a.path.compareTo(b.path);
                         break;
                     case SORT_FOLDER:
                         r = col.compare(a.folder, b.folder);
@@ -158,7 +177,8 @@ public final class Library {
                 public int compare(Song a, Song b) {
                     int ta = a.track > 0 ? a.track : Integer.MAX_VALUE, tb = b.track > 0 ? b.track : Integer.MAX_VALUE;
                     if (ta != tb) return ta < tb ? -1 : 1;
-                    return col.compare(a.title, b.title);
+                    int r = col.compare(a.title, b.title);
+                    return r != 0 ? r : NaturalOrder.files(col, a.fileName, b.fileName);
                 }
             });
             g.detail = albumArtist(g.songs);
@@ -169,7 +189,9 @@ public final class Library {
             public int compare(Group a, Group b) {
                 boolean na = a.key.equals("none:"), nb = b.key.equals("none:");
                 if (na != nb) return na ? 1 : -1;
-                return col.compare(a.title, b.title);
+                int r = NaturalOrder.compare(col, a.title, b.title);
+                if (r == 0) r = col.compare(a.detail, b.detail);          // two albums of the same name stay apart
+                return r != 0 ? r : a.key.compareTo(b.key);
             }
         });
         return out;
@@ -211,7 +233,7 @@ public final class Library {
             Collections.sort(g.songs, new Comparator<Song>() {
                 @Override
                 public int compare(Song a, Song b) {
-                    return col.compare(a.fileName, b.fileName);
+                    return NaturalOrder.files(col, a.fileName, b.fileName);
                 }
             });
             String p = g.key.replaceFirst("^/storage/emulated/0/?", "");

@@ -48,8 +48,90 @@ public final class PlayerCoreTest {
         convert();
         headers();
         tags();
+        names();
+        widgetColors();
         System.out.println("passed " + passed + ", failed " + failed);
         if (failed > 0) System.exit(1);
+    }
+
+    static void names() {
+        final java.text.Collator col = java.text.Collator.getInstance(java.util.Locale.TRADITIONAL_CHINESE);
+        col.setStrength(java.text.Collator.PRIMARY);
+        String[] want = {"1 - a.flac", "01 - a.flac", "2.flac", "02 New Generation.flac", "10 b.flac", "100.mp3", "Track 2.flac",
+                "track 10.flac", "Unravel.flac", "unravel 2.flac", "unravel 11.flac"};
+        java.util.List<String> l = new java.util.ArrayList<String>(java.util.Arrays.asList(want));
+        java.util.Comparator<String> cmp = new java.util.Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                return NaturalOrder.files(col, a, b);
+            }
+        };
+        for (int seed = 0; seed < 20; seed++) {
+            java.util.Collections.shuffle(l, new java.util.Random(seed));
+            java.util.Collections.sort(l, cmp);
+            eq(java.util.Arrays.asList(want), l, "file names in number order " + seed);
+        }
+        // a sort must never contradict itself, or Java throws in the middle of it
+        java.util.Random r = new java.util.Random(5);
+        String[] bits = {"a", "B", " ", "0", "1", "02", "10", "-", "歌", "天", ".", "flac", "あ"};
+        String[] x = new String[70];
+        for (int i = 0; i < x.length; i++) {
+            StringBuilder b = new StringBuilder();
+            for (int k = r.nextInt(5); k >= 0; k--) b.append(bits[r.nextInt(bits.length)]);
+            x[i] = b.toString();
+        }
+        boolean anti = true, trans = true;
+        for (String a : x) for (String b : x) {
+            int ab = Integer.signum(cmp.compare(a, b));
+            anti &= ab == -Integer.signum(cmp.compare(b, a));
+            for (String c : x) if (ab < 0 && cmp.compare(b, c) < 0) trans &= cmp.compare(a, c) < 0;
+        }
+        check(anti, "file name order: a<b is b>a");
+        check(trans, "file name order: a<b<c is a<c");
+        eq("2", NaturalOrder.mark("02 New Generation.flac"), "scroll mark: number without zeros");
+        eq("0", NaturalOrder.mark("00.flac"), "scroll mark: zero");
+        eq("2", NaturalOrder.mark("20241231_rec"), "scroll mark: long number");
+        eq("U", NaturalOrder.mark(" unravel"), "scroll mark: letter");
+        eq("天", NaturalOrder.mark("天ノ弱"), "scroll mark: Chinese");
+        eq("", NaturalOrder.mark(""), "scroll mark: nothing");
+    }
+
+    static int[] flat(int n, int... colours) {
+        int[] px = new int[n * n];
+        for (int i = 0; i < px.length; i++) px[i] = colours[(i / n) * colours.length / n];
+        return px;
+    }
+
+    static void widgetColors() {
+        int n = 40;
+        // whatever the cover, the text must stand out from the dark part and from the cover behind it
+        java.util.Random r = new java.util.Random(3);
+        double worstBg = 99, worstCover = 99, brightest = 0;
+        for (int k = 0; k < 400; k++) {
+            int c1 = WidgetColors.rgb(r.nextFloat() * 360, r.nextFloat(), r.nextFloat()), c2 = WidgetColors.rgb(r.nextFloat() * 360, r.nextFloat(), r.nextFloat());
+            WidgetColors w = WidgetColors.of(flat(n, c1, c2), n, n);
+            double bg = WidgetColors.luminance(w.bg);
+            brightest = Math.max(brightest, bg);
+            worstBg = Math.min(worstBg, (WidgetColors.luminance(w.tint2) + .05) / (bg + .05));
+            for (boolean two : new boolean[]{false, true}) worstCover = Math.min(worstCover, Math.min(
+                    w.contrast(w.tint, two ? WidgetColors.HIGH_AT : WidgetColors.TITLE_AT, w.shade(two)),
+                    w.contrast(w.tint2, WidgetColors.ARTIST_AT, w.shade(two))));
+        }
+        check(worstBg >= 4.3, "widget: text on the dark part, worst contrast " + worstBg);
+        check(worstCover >= 3.1, "widget: text on the cover, worst contrast " + worstCover);
+        check(brightest < .03, "widget: the lower part stays dark, brightest " + brightest);
+        WidgetColors blue = WidgetColors.of(flat(n, 0x1A35C8, 0x10239A, 0x0A1560), n, n);
+        float[] h = WidgetColors.hsv(blue.bg);
+        check(h[0] > 215 && h[0] < 245 && h[1] > .7f, "widget: a blue cover gives a blue widget, hue " + h[0]);
+        check(blue.shade(false) < .05f, "widget: a dark cover needs no extra shade, " + blue.shade(false));
+        WidgetColors white = WidgetColors.of(flat(n, 0xFFFFFF), n, n);
+        check(WidgetColors.hsv(white.bg)[1] == 0 && WidgetColors.hsv(white.tint)[1] == 0, "widget: a grey cover stays grey");
+        check(white.shade(false) > .25f && white.shade(true) > white.shade(false), "widget: a white cover gets darkened behind the text, " + white.shade(false));
+        // a little colour in a mostly black picture decides, not the black
+        int[] px = flat(n, 0x050505);
+        for (int i = 0; i < px.length; i += 4) px[i] = 0xE02020;
+        h = WidgetColors.hsv(WidgetColors.of(px, n, n).tint);
+        check(h[0] < 12 || h[0] > 348, "widget: red on black gives red, hue " + h[0]);
     }
 
     static void spectrum() {

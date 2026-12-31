@@ -97,6 +97,7 @@ public final class ColorSettingsDialog {
     private static void save(Activity a, int accent, int graph) {
         Settings.get(a).edit().putInt(Settings.THEME_ACCENT, accent).putInt(Settings.THEME_GRAPH, graph).apply();
         Ui.applyTheme(accent, graph);
+        if (PlayerService.get() != null) PlayerService.get().repaintWidget();
         a.recreate();       // rebuild every screen in the new colours
     }
 

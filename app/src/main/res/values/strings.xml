@@ -2,4 +2,8 @@
 <resources>
     <!-- App 名稱只寫在這裡：桌面圖示、通知、關於都讀這一行 -->
     <string name="app_name">浮聲</string>
+    <!-- 桌面小工具在挑選清單裡的名字和說明 -->
+    <string name="widget_name">正在播放</string>
+    <string name="widget_about">封面、歌名和播放控制，底色跟著封面走</string>
+    <string name="widget_empty">點一下選歌來聽</string>
 </resources>
