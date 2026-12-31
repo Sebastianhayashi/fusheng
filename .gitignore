@@ -1,0 +1,2 @@
+# The signing key stays out of the repo
+keystore/*.jks

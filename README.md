@@ -23,7 +23,7 @@
 
 和懸浮歌詞一樣不用 Gradle：`./build.sh`（aapt2 → javac → dx → zipalign → apksigner，最後跑 JVM 測試）。
 需要的工具寫在 build.sh 開頭；javac 用的 API 35 類別可以是正式的 android.jar，或 Maven Central 上 Robolectric 的 `android-all:15-robolectric-*` jar。
-`keystore/debug.jks` 是這個 App 專用的除錯簽章（密碼 android），之後的新版用同一把簽，才能直接覆蓋安裝。
+簽章金鑰不放在這個 repo 裡：編譯前先把自己的金鑰檔放到 `keystore/debug.jks`（或用環境變數 `KEYSTORE`、`KS_PASS`、`KEY_ALIAS` 指定）。新版要用和舊版同一把金鑰簽，才能直接覆蓋安裝。
 
 ## 測試
 
