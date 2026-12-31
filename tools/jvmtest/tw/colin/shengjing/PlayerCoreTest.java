@@ -225,6 +225,47 @@ public final class PlayerCoreTest {
         StereoMath.radii(bins, true, 1, r);
         near(0.92, r[StereoMath.POLAR_BINS / 4], 1e-6, "normalised max radius");
         near(0, r[0], 1e-6, "empty direction 0");
+
+        float[] samples = new float[40000];
+        java.util.Random random = new java.util.Random(12);
+        for (int i = 0; i < samples.length; i++) samples[i] = random.nextFloat() * 2 - 1;
+        double[] actual = new double[StereoMath.POLAR_BINS];
+        double[] expected = new double[StereoMath.POLAR_BINS];
+        StereoMath.addPolar(samples, 0, samples.length / 2, actual);
+        for (int i = 0; i < samples.length / 2; i++) {
+            float l = samples[i * 2], right = samples[i * 2 + 1];
+            double energy = (double) l * l + (double) right * right;
+            if (!(energy < 1e-10)) expected[StereoMath.bin(StereoMath.angle(l, right))] += energy;
+        }
+        check(java.util.Arrays.equals(expected, actual), "fast phase bins match reference across random PCM");
+
+        for (int i = 0; i < 144; i++) {
+            double theta = (i + 0.37) * Math.PI / 144;
+            double x = Math.cos(theta), y = Math.sin(theta);
+            float l = (float) ((x - y) * 0.5), right = (float) ((x + y) * 0.5);
+            samples[i * 2] = l;
+            samples[i * 2 + 1] = right;
+        }
+        actual = new double[StereoMath.POLAR_BINS];
+        expected = new double[StereoMath.POLAR_BINS];
+        StereoMath.addPolar(samples, 0, 144, actual);
+        for (int i = 0; i < 144; i++) {
+            float l = samples[i * 2], right = samples[i * 2 + 1];
+            double energy = (double) l * l + (double) right * right;
+            expected[StereoMath.bin(StereoMath.angle(l, right))] += energy;
+        }
+        check(java.util.Arrays.equals(expected, actual), "fast phase bins match reference near sector boundaries");
+
+        float[] unusual = {Float.NaN, 1, Float.POSITIVE_INFINITY, 0, 0, Float.NEGATIVE_INFINITY, 1, Float.POSITIVE_INFINITY};
+        actual = new double[StereoMath.POLAR_BINS];
+        expected = new double[StereoMath.POLAR_BINS];
+        StereoMath.addPolar(unusual, 0, unusual.length / 2, actual);
+        for (int i = 0; i < unusual.length / 2; i++) {
+            float l = unusual[i * 2], right = unusual[i * 2 + 1];
+            double energy = (double) l * l + (double) right * right;
+            if (!(energy < 1e-10)) expected[StereoMath.bin(StereoMath.angle(l, right))] += energy;
+        }
+        check(java.util.Arrays.equals(expected, actual), "fast phase bins preserve non-finite PCM behavior");
     }
 
     static int maxBin(double[] b) {

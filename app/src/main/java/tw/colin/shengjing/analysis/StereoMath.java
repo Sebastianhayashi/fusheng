@@ -10,6 +10,21 @@ public final class StereoMath {
     public static final int POLAR_BINS = 72;
     /** Frames quieter than this (per channel energy, ≈ -60 dBFS) don't count as signal. */
     public static final double SILENCE = 1e-6;
+    private static final int POLAR_LUT_SIZE = 1 << 13;
+    private static final double[] POLAR_THRESHOLDS = new double[18];
+    private static final byte[] POLAR_LUT = new byte[POLAR_LUT_SIZE];
+    private static final boolean[] POLAR_LUT_BOUNDARY = new boolean[POLAR_LUT_SIZE];
+
+    static {
+        for (int i = 0; i < POLAR_THRESHOLDS.length; i++) {
+            POLAR_THRESHOLDS[i] = Math.tan((i + 0.5) * Math.PI / POLAR_BINS);
+            int bucket = (int) (POLAR_THRESHOLDS[i] * POLAR_LUT_SIZE);
+            if (bucket > 0) POLAR_LUT_BOUNDARY[bucket - 1] = true;
+            if (bucket < POLAR_LUT_SIZE) POLAR_LUT_BOUNDARY[bucket] = true;
+        }
+        for (int i = 0; i < POLAR_LUT_SIZE; i++)
+            POLAR_LUT[i] = (byte) quantizeExact((i + 0.5) / POLAR_LUT_SIZE, 1);
+    }
 
     /** Running sums for correlation / energy of a stretch of stereo audio. */
     public static final class Acc {
@@ -114,8 +129,37 @@ public final class StereoMath {
             double l = lr[p], r = lr[p + 1];
             double e = l * l + r * r;
             if (e < 1e-10) continue;
-            bins[bin(angle(l, r))] += e;
+            double x = l + r, y = r - l;
+            double ax = Math.abs(x), ay = Math.abs(y);
+            if (Double.isNaN(ax) || Double.isNaN(ay)) {
+                bins[0] += e;
+                continue;
+            }
+            int acute = ay <= ax ? quantize(ay, ax) : 36 - quantize(ax, ay);
+            int b = (x < 0) == (y < 0) ? acute : POLAR_BINS - acute;
+            if (b == POLAR_BINS) b = 0;
+            bins[b] += e;
         }
+    }
+
+    private static int quantize(double numerator, double denominator) {
+        double ratio = numerator / denominator;
+        if (Double.isNaN(ratio)) return quantizeExact(numerator, denominator);
+        if (ratio >= 1) return 18;
+        int bucket = (int) (ratio * POLAR_LUT_SIZE);
+        if (bucket >= 0 && bucket < POLAR_LUT_SIZE && !POLAR_LUT_BOUNDARY[bucket])
+            return POLAR_LUT[bucket] & 0xFF;
+        return quantizeExact(numerator, denominator);
+    }
+
+    private static int quantizeExact(double numerator, double denominator) {
+        int low = 0, high = POLAR_THRESHOLDS.length;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (numerator >= denominator * POLAR_THRESHOLDS[mid]) low = mid + 1;
+            else high = mid;
+        }
+        return low;
     }
 
     /**
