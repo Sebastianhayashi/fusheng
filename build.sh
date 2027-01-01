@@ -64,12 +64,17 @@ apksigner verify "$OUT/$APK_NAME-$VERSION_NAME.apk"
 
 echo "[7/7] JVM tests"
 mkdir -p "$OUT/test"
-javac --release 11 -nowarn -encoding UTF-8 -cp "$ANDROID_JAR" -d "$OUT/test" \
+if ! javac --release 11 -nowarn -encoding UTF-8 -cp "$ANDROID_JAR" -d "$OUT/test" \
     $(find app/src/main/java/tw/colin/floatlyrics/core app/src/main/java/tw/colin/shengjing/analysis/{Fft,Spectrum,StereoMath,CorrTimeline,SampleAccumulator}.java \
       app/src/main/java/tw/colin/shengjing/{NaturalOrder,WidgetColors}.java \
       app/src/main/java/tw/colin/shengjing/audio/{PcmRing,PcmConvert}.java app/src/main/java/tw/colin/shengjing/meta -name '*.java') \
     tools/jvmtest/tw/colin/floatlyrics/core/CoreTest.java tools/jvmtest/tw/colin/shengjing/PlayerCoreTest.java \
-    tools/jvmtest/tw/colin/shengjing/AnalysisPerfBenchmark.java 2>&1 | grep -v '^Picked up' || true
+    tools/jvmtest/tw/colin/shengjing/AnalysisPerfBenchmark.java > "$OUT/test-javac.log" 2>&1; then
+    cat "$OUT/test-javac.log"
+    echo "JVM test compilation failed"
+    exit 1
+fi
+grep -v '^Picked up' "$OUT/test-javac.log" || true
 java -cp "$OUT/test:$ANDROID_JAR" tw.colin.floatlyrics.core.CoreTest "$SRC/assets/s2tw.txt" 2>&1 | grep -v '^Picked up'
 java -cp "$OUT/test:$ANDROID_JAR" tw.colin.shengjing.PlayerCoreTest 2>&1 | grep -v '^Picked up'
 echo "OK -> $OUT/$APK_NAME-$VERSION_NAME.apk"
