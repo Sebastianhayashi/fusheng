@@ -13,9 +13,9 @@ import java.nio.ByteBuffer;
 import tw.colin.shengjing.audio.PcmConvert;
 
 /**
- * Whole-song sampled analysis: decodes a short stretch in the middle of each of the timeline's cells
- * (in the background, separately from playback) and fills a correlation timeline plus an overall phase
- * distribution and stereo numbers.
+ * Whole-song analysis: decodes a short stretch in the middle of each timeline cell for long files, but
+ * streams once when those stretches cover nearly the whole track. Runs in the background, separately
+ * from playback, and fills a correlation timeline plus overall phase and stereo numbers.
  */
 public final class WholeSongAnalyzer {
     public interface Progress {
@@ -30,6 +30,22 @@ public final class WholeSongAnalyzer {
         public CorrTimeline timeline;
         public double[] polar = new double[StereoMath.POLAR_BINS];
         public StereoMath.Acc total = new StereoMath.Acc();
+        private final SampleAccumulator accumulator;
+
+        public Result() {
+            accumulator = null;
+        }
+
+        Result(long durationMs) {
+            accumulator = new SampleAccumulator(durationMs);
+            timeline = accumulator.timeline;
+            polar = accumulator.polar;
+            total = accumulator.total;
+        }
+
+        int addPcm(float[] pcm, int frames, long presentationTimeUs, int rate) {
+            return accumulator.add(pcm, 0, frames, presentationTimeUs, rate);
+        }
     }
 
     private volatile boolean cancelled;
@@ -65,8 +81,12 @@ public final class WholeSongAnalyzer {
             codec.configure(mf, null, null, 0);
             codec.start();
 
-            Result r = new Result();
-            r.timeline = new CorrTimeline(durationMs);
+            Result r = new Result(durationMs);
+            if (durationMs >= CorrTimeline.CELLS * 60L && durationMs <= CorrTimeline.CELLS * 400L) {
+                analyzeSequential(ex, codec, mf, durationMs, r, p);
+                if (!cancelled) p.onDone(r);
+                return;
+            }
             int rate = mf.getInteger(MediaFormat.KEY_SAMPLE_RATE);
             int channels = mf.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
             int enc = Build.VERSION.SDK_INT >= 24 && mf.containsKey(MediaFormat.KEY_PCM_ENCODING)
@@ -148,5 +168,73 @@ public final class WholeSongAnalyzer {
             }
             ex.release();
         }
+    }
+
+    private void analyzeSequential(MediaExtractor ex, MediaCodec codec, MediaFormat inputFormat,
+                                   long durationMs, Result result, Progress progress) throws Exception {
+        int rate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+        int channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+        int encoding = Build.VERSION.SDK_INT >= 24 && inputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                && MediaFormat.MIMETYPE_AUDIO_RAW.equals(inputFormat.getString(MediaFormat.KEY_MIME))
+                ? inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
+        long durationUs = durationMs * 1000L;
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        float[] buf = new float[0];
+        boolean inEos = false, outEos = false;
+        int reported = 0;
+
+        while (!outEos && !cancelled) {
+            if (!inEos) {
+                int ii = codec.dequeueInputBuffer(5000);
+                if (ii >= 0) {
+                    ByteBuffer ib = codec.getInputBuffer(ii);
+                    int n = ib == null ? -1 : ex.readSampleData(ib, 0);
+                    long sampleTimeUs = n < 0 ? -1 : ex.getSampleTime();
+                    if (n < 0 || sampleTimeUs >= durationUs) {
+                        codec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                        inEos = true;
+                    } else {
+                        codec.queueInputBuffer(ii, 0, n, sampleTimeUs, 0);
+                        ex.advance();
+                    }
+                }
+            }
+
+            int oi = codec.dequeueOutputBuffer(info, 5000);
+            if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                MediaFormat of = codec.getOutputFormat();
+                rate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                channels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                encoding = Build.VERSION.SDK_INT >= 24 && of.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                        ? of.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
+                continue;
+            }
+            if (oi < 0) continue;
+
+            boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            ByteBuffer ob = codec.getOutputBuffer(oi);
+            if (ob != null && info.size > 0) {
+                ob.position(info.offset);
+                ob.limit(info.offset + info.size);
+                int frames = PcmConvert.frames(info.size, encoding, channels);
+                if (buf.length < frames * 2) buf = new float[frames * 2];
+                PcmConvert.toStereo(ob, encoding, channels, frames, buf, 0);
+                long endUs = info.presentationTimeUs + frames * 1000000L / rate;
+                result.addPcm(buf, frames, info.presentationTimeUs, rate);
+
+                long progressUs = Math.max(0, Math.min(durationUs, endUs));
+                int done = (int) ((double) progressUs * CorrTimeline.CELLS / durationUs);
+                int report = done / 8 * 8;
+                if (report > reported) {
+                    progress.onProgress(report, CorrTimeline.CELLS);
+                    reported = report;
+                }
+            }
+            codec.releaseOutputBuffer(oi, false);
+            if (eos) outEos = true;
+        }
+
+        if (!cancelled && reported < CorrTimeline.CELLS)
+            progress.onProgress(CorrTimeline.CELLS, CorrTimeline.CELLS);
     }
 }

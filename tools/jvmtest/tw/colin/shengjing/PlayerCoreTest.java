@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.Charset;
 
 import tw.colin.shengjing.analysis.CorrTimeline;
+import tw.colin.shengjing.analysis.SampleAccumulator;
 import tw.colin.shengjing.analysis.Spectrum;
 import tw.colin.shengjing.analysis.StereoMath;
 import tw.colin.shengjing.audio.PcmConvert;
@@ -45,6 +46,7 @@ public final class PlayerCoreTest {
         polar();
         ring();
         timeline();
+        sampleAccumulator();
         convert();
         headers();
         tags();
@@ -316,6 +318,37 @@ public final class PlayerCoreTest {
         eq(5050L, s.minMs, "lowest cell mid time");
         near(1.0 / 11, s.negShare, 1e-9, "negative share");
         near((10 - 1) / 11.0, s.mean, 1e-3, "mean corr");
+    }
+
+    static void sampleAccumulator() {
+        int rate = 1000, frames = 1200;
+        float[] pcm = new float[frames * 2];
+        for (int i = 0; i < frames; i++) {
+            pcm[i * 2] = (float) Math.sin(i * 0.07);
+            pcm[i * 2 + 1] = (float) Math.cos(i * 0.11);
+        }
+        SampleAccumulator actual = new SampleAccumulator(1000);
+        eq(600, actual.add(pcm, 0, 600, 0, rate), "sequential analysis accepts the first buffer");
+        eq(400, actual.add(pcm, 600, 600, 600000, rate), "sequential analysis clips at song end");
+
+        CorrTimeline expectedTimeline = new CorrTimeline(1000);
+        expectedTimeline.addFrames(pcm, 0, 1000, 0, rate);
+        float[] actualCells = new float[CorrTimeline.CELLS], expectedCells = new float[CorrTimeline.CELLS];
+        actual.timeline.values(actualCells);
+        expectedTimeline.values(expectedCells);
+        check(java.util.Arrays.equals(expectedCells, actualCells), "sequential PCM fills the same timeline cells");
+        StereoMath.Acc expectedTotal = new StereoMath.Acc();
+        expectedTotal.addFrames(pcm, 0, 1000);
+        near(expectedTotal.ll, actual.total.ll, 0, "sequential PCM total left energy");
+        near(expectedTotal.rr, actual.total.rr, 0, "sequential PCM total right energy");
+        near(expectedTotal.lr, actual.total.lr, 0, "sequential PCM total cross energy");
+        double[] expectedPolar = new double[StereoMath.POLAR_BINS];
+        StereoMath.addPolar(pcm, 0, 1000, expectedPolar);
+        check(java.util.Arrays.equals(expectedPolar, actual.polar), "sequential PCM fills the same phase bins");
+
+        SampleAccumulator negativeStart = new SampleAccumulator(1000);
+        eq(100, negativeStart.add(pcm, 0, 200, -100000, rate), "negative decoder timestamps are clipped");
+        eq(100L, negativeStart.total.n, "negative timestamps do not count pre-song frames");
     }
 
     static void convert() {
